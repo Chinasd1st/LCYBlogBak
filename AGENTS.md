@@ -125,7 +125,8 @@ npx vitepress build
 
 - QzoneExporter cookie 位于 `exporter.py` 第 903 行，过期后需更新  
 - JSON 中 `to_download.txt` 的 URL 列与文件名列相同，均经 `purge_file_name()` 编码  
-- `img_34a50be2.jpeg`（2025-10-11）为已知缺失，QzoneExporter 中也不存在  
+- `img_34a50be2.jpeg`（2025-10-11）已于 2026-12-03 从旧 JSON 中的原始 URL 补回，全站图片零缺失  
+- 若某图片 URL 带 `&phash=` 参数，QzoneExporter 可能下载失败；可用当前 cookie 直接请求该 URL 取回图片  
 - 导出后需手动检查图片是否完整（`incremental_import.py` 会报告 MISSING IMAGE）  
 
 ## 更新说说时的必须步骤
