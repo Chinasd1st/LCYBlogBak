@@ -127,6 +127,8 @@ npx vitepress build
 - JSON 中 `to_download.txt` 的 URL 列与文件名列相同，均经 `purge_file_name()` 编码  
 - `img_34a50be2.jpeg`（2025-10-11）已于 2026-12-03 从旧 JSON 中的原始 URL 补回，全站图片零缺失  
 - 若某图片 URL 带 `&phash=` 参数，QzoneExporter 可能下载失败；可用当前 cookie 直接请求该 URL 取回图片  
+- 视频说说（`pic.is_video=1`）的 `pic_id` 是视频 ID（如 `1075_xxx`），不是 URL；`pick_pic_url()` 会改用 `video_info.pic_url` 作为封面图  
+- 视频文件不再复制到站点（`COPY_VIDEOS = False`），Markdown 只引用封面图，避免单条 60MB+ 的视频拖慢构建与部署  
 - 导出后需手动检查图片是否完整（`incremental_import.py` 会报告 MISSING IMAGE）  
 
 ## 更新说说时的必须步骤
