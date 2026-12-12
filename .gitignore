@@ -2,3 +2,5 @@ node_modules
 .vitepress/.temp
 .vitepress/cache
 .vitepress/dist
+public/downloaded/*.mp4
+__pycache__/

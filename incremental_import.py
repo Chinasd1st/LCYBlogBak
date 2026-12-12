@@ -21,6 +21,9 @@ QZONE_DOWNLOADED_DIR = r"C:\Users\omen\Desktop\Documents\Projects\QzoneExporter\
 LCYBLOG_DIR = r"C:\Users\omen\Desktop\Documents\Projects\LCYBlogBak"
 USER_NAME = "绝赞stars我一生之敌"
 
+# 是否把视频复制到站点（说说正文只引用封面图，视频文件很大，默认关闭）
+COPY_VIDEOS = False
+
 
 def get_safe_name(img_url: str) -> str:
     """严格根据 JSON 中的原始 img_url 生成唯一安全文件名"""
@@ -73,6 +76,29 @@ def filter_new_posts(all_posts: List[dict], existing_tids: Set[str]) -> List[dic
     return new
 
 
+def pick_pic_url(pic: dict) -> str:
+    """选取可下载的真实图片 URL。
+
+    视频类 pic 的 pic_id 是视频 ID（如 1075_xxx），不是 URL，
+    需要使用 video_info.pic_url 作为封面图。
+    """
+    pic_id = pic.get("pic_id")
+    if pic_id and str(pic_id).startswith("http"):
+        return pic_id
+
+    video_info = pic.get("video_info") or {}
+    for key in ("pic_url", "cover_url"):
+        value = video_info.get(key)
+        if value and str(value).startswith("http"):
+            return value
+
+    for key in ("url1", "url2", "url3", "smallurl"):
+        value = pic.get(key)
+        if value and str(value).startswith("http"):
+            return value
+    return ""
+
+
 def build_url_to_safe_mapping(shuoshuo_dir: Path) -> Dict[str, str]:
     """从 JSON 构建 URL → safe_name 映射（严格以 pic_id 为准）"""
     url_to_safe = {}
@@ -82,11 +108,7 @@ def build_url_to_safe_mapping(shuoshuo_dir: Path) -> Dict[str, str]:
                 data = json.load(f)
             for post in data.get("msglist", []):
                 for pic in post.get("pic", []):
-                    img_url = (
-                        pic.get("pic_id") or pic.get("url1") or
-                        pic.get("url2") or pic.get("url3") or
-                        pic.get("smallurl")
-                    )
+                    img_url = pick_pic_url(pic)
                     if img_url and img_url not in url_to_safe:
                         url_to_safe[img_url] = get_safe_name(img_url)
         except Exception:
@@ -150,11 +172,7 @@ def generate_markdown(post: dict, output_dir: Path) -> None:
     if pics:
         md += "### 图片\n\n"
         for i, pic in enumerate(pics, 1):
-            img_url = (
-                pic.get("pic_id") or pic.get("url1") or
-                pic.get("url2") or pic.get("url3") or
-                pic.get("smallurl")
-            )
+            img_url = pick_pic_url(pic)
             if img_url:
                 safe_name = get_safe_name(img_url)
                 md += "![说说图片 " + str(i) + "](/downloaded/" + safe_name + ")\n\n"
@@ -250,16 +268,18 @@ def main():
     if failed:
         print("  失败 " + str(failed) + " 个文件")
 
-    # 也复制视频
-    video_copied = 0
-    for f in qzone_dl_dir.iterdir():
-        if f.is_file() and f.suffix == '.mp4':
-            dest = downloaded_dir / f.name
-            if not dest.exists():
-                copy2(f, dest)
-                video_copied += 1
-    if video_copied:
-        print("  复制 " + str(video_copied) + " 个视频")
+    # 视频暂不复制：说说 Markdown 只引用封面图，视频体积大（单条可达 60MB+），
+    # 会显著拖慢构建与部署。需要时把 COPY_VIDEOS 改为 True。
+    if COPY_VIDEOS:
+        video_copied = 0
+        for f in qzone_dl_dir.iterdir():
+            if f.is_file() and f.suffix == '.mp4':
+                dest = downloaded_dir / f.name
+                if not dest.exists():
+                    copy2(f, dest)
+                    video_copied += 1
+        if video_copied:
+            print("  复制 " + str(video_copied) + " 个视频")
 
     # 验证
     print("\n" + "=" * 60)
