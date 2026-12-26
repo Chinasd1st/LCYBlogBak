@@ -233,7 +233,27 @@ const groupedPosts = computed(() => {
   word-break: break-word;
   text-wrap: pretty;
   overflow-wrap: break-word;
-  white-space: pre-line;
+}
+
+.tl-card-body :deep(p) {
+  margin: 0 0 0.35rem;
+}
+
+.tl-card-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.tl-card-body :deep(a) {
+  color: var(--vp-c-brand-1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tl-card-body :deep(code) {
+  padding: 0.1rem 0.3rem;
+  font-size: 0.85em;
+  background: var(--vp-c-default-soft);
+  border-radius: 4px;
 }
 
 .tl-gallery {
@@ -287,7 +307,7 @@ const groupedPosts = computed(() => {
   background: var(--vp-c-brand-soft);
 }
 
-:deep(.tl-card-body em) {
+.tl-card-body :deep(em) {
   color: var(--vp-c-text-3);
 }
 
