@@ -45,7 +45,7 @@ import stats from '/.vitepress/generated/site-meta.json'
 - **时间线与首页**：`Timeline.vue`、`HomeTimeline.vue` 渲染时间线数据；时间线页面提供年份、月份、图片、来源筛选与排序，多图采用瀑布流布局，单图按原比例限制最大高度；点击图片由 `Lightbox.vue` 全屏查看。
 - **站内搜索**：`SiteSearch.vue` 与 `.vitepress/theme/lib/search.mjs` 实现纯前端检索，支持 BM25 与旧版子串匹配切换；支持精确短语、排除词、`OR`、括号分组、`NOT`、日期范围与内容类型等高级语法，并提供高级搜索表单与类型筛选，将图形界面条件转换为语法写回搜索框。
 - **界面组件**：`FilterSelect.vue` 提供可键盘操作的自定义下拉选择；`Layout.vue` 注入全局灯箱、部署计时与首页时间线；`DeployTime.vue` 读取 `public/deploy-time.json` 显示最近同步时间。
-- **构建优化**：Markdown 图片默认启用懒加载与异步解码；构建结束后的 Vite 插件会从产物中移除 `og-image.psd` 与 `downloaded/*.mp4`，原始文件保持不变，避免大文件进入部署包。
+- **构建优化**：Markdown 图片默认启用懒加载与异步解码；图片使用固定安全文件名与本地路径，避免特殊字符影响 Vite 与 Rollup 的构建解析；构建结束后的 Vite 插件会从产物中移除 `og-image.psd` 与 `downloaded/*.mp4`，原始文件保持不变，避免大文件进入部署包。
 
 ### 4. 搜索评测
 

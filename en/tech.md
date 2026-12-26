@@ -1,6 +1,6 @@
 ---
 title: Technical Details
-description: Architecture, data pipeline, search implementation, and build details of the archive site
+description: Architecture, data pipeline, search implementation, and build details of the QQ Zone archive site
 ---
 
 <script setup>
@@ -42,6 +42,7 @@ def get_safe_name(img_url: str) -> str:
 
 Design points:
 
+- Generated filenames contain only ASCII letters, digits, and the fixed extension, avoiding special characters such as `*`, `?`, and `<` that break Rollup/VitePress parsing during build.
 - The same URL always produces the same filename, keeping Markdown references and local assets consistent.
 - 8 hex characters provide a 32-bit space (about 4.2 billion values); the current {{ stats.imageCount }} images have no collisions.
 - The `.jpeg` extension is fixed because QzoneExporter downloads images in JPEG format.
@@ -108,7 +109,7 @@ Gallery layout details:
 
 `generateSiteData()` is imported and called synchronously by `.vitepress/config.mts` during dev startup and production builds. It writes files only when content changes (`writeIfChanged`):
 
-- `public/search-index.json`: normalized search documents for posts and static pages (`u` URL, `t` title, `c` content, `d` date, `k` kind, `l` language).
+- `public/search-index.json`: normalized search documents for posts and static pages (`u` URL, `t` title, `c` content, `d` date, `k` kind, `l` language; pages may include `s` for the frontmatter description).
 - `YYYY/MM/index.md`: monthly directory pages listing that month's posts.
 - `archive.md`: year/month archive index with generated counts.
 - `.vitepress/generated/site-meta.json`: `postCount`, `imageCount`, first/last dates, and localized date range strings.
@@ -130,9 +131,11 @@ Search is fully client-side. `SiteSearch.vue` lazily fetches `search-index.json`
 ### BM25 and Fallback Policy
 
 - Parameters: `k1 = 1.2`, `b = 0.75`; scores use IDF and length-normalized term frequency.
+- Page `description` (`s` field) is scored as a separate BM25 summary field so long page bodies do not dilute precise summary matches.
+- ASCII query terms with uppercase letters (e.g. `CSP`, `QQ`) receive a small boost (15% per matched term) when the document contains the same casing.
 - Plain queries with all-term matches return those documents first.
 - Explicit multi-term queries containing whitespace keep AND semantics and do not fall back to partial matches.
-- Continuous single-phrase queries with no all-term match fall back only to documents matching at least 50% of query tokens (`minCoverage = 0.5`).
+- Continuous single-phrase queries with no all-term match fall back to documents matching at least 25% of query tokens (`minCoverage = 0.25`), requiring at least 2 matched tokens or a match on the first/last query token to avoid false positives from a single internal bigram. Fallback results sort by matched-token count first, then BM25 score.
 - Structured queries (advanced syntax) are evaluated as strict boolean AST expressions without coverage fallback.
 
 ### Advanced Query Syntax
@@ -159,8 +162,8 @@ Legacy and BM25 both evaluate the same AST: legacy uses normalized substring mat
 
 - `scripts/eval_queries.json` contains 83 curated queries: 65 answerable and 18 no-answer/fallback cases across entity, mixed, multi-term, date, semantic, fallback, and no-answer categories.
 - `scripts/eval_search.mjs` reports nDCG@10, nDCG@3, MRR, Recall, per-query deltas, bootstrap confidence intervals, leave-one-out ranges, sign tests, permutation tests, and empty-query false-positive rates.
-- Current reference results: on the 65 answerable queries, BM25 achieves nDCG@10 0.937 vs legacy 0.869 (+0.069); on the original 18-query baseline, 0.989 vs 0.947 (+0.042); no-answer queries have 0 false positives under the current fallback rules. The evaluation set is manually curated and serves as regression/sanity evidence rather than an unbiased sample of real user traffic.
-- `scripts/test_search_syntax.mjs` verifies syntax parsing, boolean semantics, field filters, query rewriting, and form extraction.
+- Current reference results: on the 65 answerable queries, BM25 achieves nDCG@10 0.987 vs legacy 0.861 (+0.126); on the original 18-query baseline, 0.989 vs 0.947 (+0.042); no-answer queries have 0 false positives under the current fallback rules. The evaluation set is manually curated and serves as regression/sanity evidence rather than an unbiased sample of real user traffic.
+- `scripts/test_search_syntax.mjs` verifies syntax parsing, boolean semantics, field filters, query rewriting, form extraction, semantic fallback, acronym case matching, and page summary field ranking.
 
 ## 7. Build Configuration and Optimization (`.vitepress/config.mts`)
 

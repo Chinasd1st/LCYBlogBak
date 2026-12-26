@@ -45,7 +45,7 @@ The generator only reads existing content and does not modify original post Mark
 - **Timeline and home page**: `Timeline.vue` and `HomeTimeline.vue` render timeline data. The timeline page provides filters for year, month, images, and source, plus sorting options. Multiple images use a masonry layout; single images are scaled with a height cap. Clicking an image opens `Lightbox.vue`.
 - **Site search**: `SiteSearch.vue` and `.vitepress/theme/lib/search.mjs` implement fully client-side search with BM25 as the default engine and a legacy substring scorer available for comparison. Supported syntax includes exact phrases, exclusions, `OR`, grouping, `NOT`, date ranges, and content types. An advanced search form and type tabs generate syntax and write it back into the search box.
 - **Shared components**: `FilterSelect.vue` provides a keyboard-accessible custom dropdown; `Layout.vue` mounts the global lightbox, deploy timer, and home timeline; `DeployTime.vue` reads `public/deploy-time.json` to show the most recent sync time.
-- **Build optimization**: Markdown images enable lazy loading and async decoding by default. A post-build Vite plugin removes `og-image.psd` and `downloaded/*.mp4` from output only, keeping source files unchanged.
+- **Build optimization**: Markdown images enable lazy loading and async decoding by default; stable local image filenames avoid special characters affecting Vite and Rollup build parsing. A post-build Vite plugin removes `og-image.psd` and `downloaded/*.mp4` from output only, keeping source files unchanged.
 
 ### 4. Search Evaluation
 

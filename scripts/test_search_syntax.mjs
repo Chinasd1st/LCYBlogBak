@@ -33,7 +33,20 @@ const urls = (q, engine = 'bm25') =>
 // 普通查询保持原有行为
 assert.deepEqual(count('明日方舟'), { legacy: 6, bm25: 6 })
 assert.deepEqual(count('音游'), { legacy: 5, bm25: 5 })
-assert.deepEqual(count('第一次去漫展'), { legacy: 0, bm25: 1 })
+
+// 连续短语回退：命中主题词并优先返回高覆盖率结果；单个内部二元组不造成误召回
+assert.equal(count('第一次去漫展').legacy, 0)
+assert.ok(urls('第一次去漫展').length >= 1)
+assert.ok(urls('第一次去漫展')[0].includes('2026-07-11_14-37-11'))
+assert.equal(urls('量子力学').length, 0)
+assert.ok(urls('漫展初体验')[0].includes('2026-07-11_14-37-11'))
+assert.ok(urls('忘带外套')[0].includes('2025-08-14_19-11-12'))
+assert.ok(urls('熬夜导致流鼻血')[0].includes('2025-12-20_17-41-52'))
+// 保留大小写的缩写查询优先命中同大小写写法
+assert.ok(urls('CSP')[0].includes('2026-09-19_13-34-18'))
+// 页面 description 作为摘要字段参与 BM25 排序
+const qqTop = urls('QQ').slice(0, 2)
+assert.ok(qqTop.includes('/intro.html') && qqTop.includes('/tech.html'))
 
 // 精确短语：不触发覆盖率回退
 assert.deepEqual(count('"第一次去漫展"'), { legacy: 0, bm25: 0 })

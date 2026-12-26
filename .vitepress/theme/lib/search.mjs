@@ -2,6 +2,9 @@
  * 站内搜索：旧版子串匹配与 BM25 检索。
  * 同时供 SiteSearch.vue、scripts/eval_search.mjs 与语法测试使用。
  *
+ * 排序补充：页面 description 作为摘要字段单独加权计分；保留大小写的
+ * ASCII 缩写匹配小幅加成；连续短语支持覆盖率回退与命中词元数排序。
+ *
  * 支持的高级语法：
  * - "精确短语" / “精确短语”
  * - -关键词 / -"短语" / NOT 关键词（排除）
@@ -20,6 +23,10 @@ const ASCII_PREFIX_RE = /^[a-z][a-z0-9]*$/
 
 const BM25_K1 = 1.2
 const BM25_B = 0.75
+// 页面描述（frontmatter description）作为短摘要字段单独加权计分
+const BM25_DESC_WEIGHT = 1
+// 查询词保留大小写时（如 CSP、QQ），命中同大小写写法的文档给予小幅加权
+const CASE_MATCH_BOOST = 0.15
 
 const QUOTE_PAIRS = { '"': '"', '“': '”', '「': '」', '『': '』' }
 const QUOTE_STOPS = new Set(['"', '“', '”', '「', '」', '『', '』'])
@@ -531,7 +538,7 @@ export function extractQueryForm(query) {
 /* ------------------------------------------------------------------ */
 
 function docHay(doc) {
-  return `${normalizeForMatch(doc.t)} ${normalizeForMatch(doc.c)} ${normalizeForMatch(doc.d)}`
+  return `${normalizeForMatch(doc.t)} ${normalizeForMatch(doc.c)} ${normalizeForMatch(doc.d)} ${normalizeForMatch(doc.s || '')}`
 }
 
 function legacyLeafScore(doc, hay, node) {
@@ -623,7 +630,8 @@ export function searchLegacy(docs, query) {
     const title = String(doc.t || '').toLowerCase()
     const text = String(doc.c || '').toLowerCase()
     const date = String(doc.d || '').toLowerCase()
-    const hay = `${title} ${text} ${date}`
+    const summary = String(doc.s || '').toLowerCase()
+    const hay = `${title} ${text} ${date} ${summary}`
     let ok = true
     let score = 0
     for (const term of terms) {
@@ -659,7 +667,11 @@ export function buildBm25Index(docs) {
   const N = docs.length
   const postings = new Map()
   const lengths = new Array(N)
+  const descPostings = new Map()
+  const descLengths = new Array(N).fill(0)
   let totalLen = 0
+  let totalDescLen = 0
+  let descDocs = 0
 
   for (let i = 0; i < N; i++) {
     const doc = docs[i]
@@ -680,6 +692,26 @@ export function buildBm25Index(docs) {
       }
       list.push([i, freq])
     }
+
+    const summary = String(doc.s || '').trim()
+    if (summary) {
+      const descTokens = tokenize(summary, { query: false })
+      descLengths[i] = descTokens.length
+      totalDescLen += descTokens.length
+      descDocs++
+      const descTf = new Map()
+      for (const token of descTokens) {
+        descTf.set(token, (descTf.get(token) || 0) + 1)
+      }
+      for (const [token, freq] of descTf) {
+        let list = descPostings.get(token)
+        if (!list) {
+          list = []
+          descPostings.set(token, list)
+        }
+        list.push([i, freq])
+      }
+    }
   }
 
   const avgdl = N ? totalLen / N : 0
@@ -689,16 +721,28 @@ export function buildBm25Index(docs) {
     idf.set(term, Math.log(1 + (N - df + 0.5) / (df + 0.5)))
   }
   const vocab = [...postings.keys()].sort()
+  const descVocab = [...descPostings.keys()].sort()
+  const descAvgdl = descDocs ? totalDescLen / descDocs : 0
 
-  return { N, avgdl, docs, lengths, postings, idf, vocab }
+  return {
+    N,
+    avgdl,
+    docs,
+    lengths,
+    postings,
+    idf,
+    vocab,
+    descAvgdl,
+    descLengths,
+    descPostings,
+    descVocab,
+  }
 }
 
-/** 收集查询词对应的文档 tf 映射：中文/短词按精确 token；英文长词支持前缀匹配（如 phi -> phigros） */
-function resolveTermPostings(index, term) {
+function resolvePostingTerm(postings, vocab, term) {
   const result = new Map()
 
   if (ASCII_PREFIX_RE.test(term) && term.length >= 2) {
-    const { vocab, postings } = index
     let lo = 0
     let hi = vocab.length
     while (lo < hi) {
@@ -714,11 +758,63 @@ function resolveTermPostings(index, term) {
     return result
   }
 
-  const list = index.postings.get(term)
+  const list = postings.get(term)
   if (list) {
     for (const [docIndex, freq] of list) result.set(docIndex, freq)
   }
   return result
+}
+
+/** 收集查询词对应的文档 tf 映射：中文/短词按精确 token；英文长词支持前缀匹配（如 phi -> phigros） */
+function resolveTermPostings(index, term) {
+  return resolvePostingTerm(index.postings, index.vocab, term)
+}
+
+function resolveDescPostings(index, term) {
+  if (!index.descAvgdl || !index.descPostings?.size) return new Map()
+  return resolvePostingTerm(index.descPostings, index.descVocab || [], term)
+}
+
+function descScoreTerm(index, docIndex, freq, termIdf, k1, b) {
+  const normBase = k1 * (1 - b)
+  const normScale = (k1 * b) / (index.descAvgdl || 1)
+  const norm = freq + normBase + normScale * index.descLengths[docIndex]
+  return (BM25_DESC_WEIGHT * termIdf * freq * (k1 + 1)) / norm
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function caseMatchWord(text, word) {
+  const re = new RegExp(
+    `(?<![A-Za-z0-9])${escapeRegExp(word)}(?![A-Za-z0-9])`
+  )
+  return re.test(text)
+}
+
+/** 查询中显式保留大小写的 ASCII 词（如 CSP、QQ），命中相同大小写时按词数小幅提升分数 */
+function applyCaseBoost(index, scores, rawQuery) {
+  const words = [
+    ...new Set(
+      (String(rawQuery || '').match(/[A-Za-z][A-Za-z0-9._'-]*/g) || []).filter(
+        (word) => word.length >= 2 && /[A-Z]/.test(word)
+      )
+    ),
+  ]
+  if (!words.length) return
+
+  const { N, docs } = index
+  for (let i = 0; i < N; i++) {
+    if (!scores[i]) continue
+    const doc = docs[i]
+    const text = `${doc.t || ''} ${doc.s || ''} ${doc.c || ''} ${doc.d || ''}`
+    let matched = 0
+    for (const word of words) {
+      if (caseMatchWord(text, word)) matched++
+    }
+    if (matched) scores[i] *= 1 + CASE_MATCH_BOOST * matched
+  }
 }
 
 function bm25ScoreText(index, text, k1, b) {
@@ -738,6 +834,17 @@ function bm25ScoreText(index, text, k1, b) {
       scores[docIndex] += (termIdf * freq * (k1 + 1)) / norm
     }
   }
+
+  for (const term of terms) {
+    const descTf = resolveDescPostings(index, term)
+    if (!descTf.size) continue
+    const df = descTf.size
+    const termIdf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
+    for (const [docIndex, freq] of descTf) {
+      scores[docIndex] += descScoreTerm(index, docIndex, freq, termIdf, k1, b)
+    }
+  }
+
   return scores
 }
 
@@ -755,6 +862,9 @@ function evaluateBm25Structured(index, ast, { k1 = BM25_K1, b = BM25_B } = {}) {
       const needle = normalizeForMatch(node.value)
       if (needle) {
         const termScores = bm25ScoreText(index, node.value, k1, b)
+        if (/[A-Z]/.test(node.value)) {
+          applyCaseBoost(index, termScores, node.value)
+        }
         for (let i = 0; i < N; i++) {
           if (hays[i].includes(needle)) {
             match[i] = 1
@@ -825,15 +935,15 @@ function evaluateBm25Structured(index, ast, { k1 = BM25_K1, b = BM25_B } = {}) {
  * BM25 评分。
  * 普通查询：
  * 1. 命中全部查询词的文档优先返回。
- * 2. 无全命中时：
+ * 2. 无全命中时（连续短语，无空格）：
  *    - 显式多词查询（含空格分隔，如 "音游 吉他"）保持 AND 语义，不回退到任意词，避免返回大量只命中一个词的误召回；
- *    - 连续短语查询按查询 token 覆盖率回退，只保留覆盖率达到 minCoverage 的文档，避免长句被单个二元组带偏。
+ *    - 连续查询按查询 token 覆盖率回退，只保留覆盖率达到 minCoverage 的文档，兼顾长句不被单个二元组带偏与语义近似查询有结果。
  * 带高级语法时使用结构化严格布尔查询，不做覆盖率回退。
  */
 export function searchBm25(
   index,
   query,
-  { k1 = BM25_K1, b = BM25_B, minCoverage = 0.5 } = {}
+  { k1 = BM25_K1, b = BM25_B, minCoverage = 0.25 } = {}
 ) {
   const plan = parseSearchQuery(query)
   if (!plan.active || !plan.hasPositive) return []
@@ -847,42 +957,77 @@ export function searchBm25(
   const { N, avgdl, lengths, docs } = index
   const scores = new Float64Array(N)
   const matchedCounts = new Uint16Array(N)
+  const boundaryMatched = new Uint8Array(N)
   const normBase = k1 * (1 - b)
   const normScale = (k1 * b) / (avgdl || 1)
+  const firstTerm = terms[0]
+  const lastTerm = terms[terms.length - 1]
 
   for (const term of terms) {
     const docTf = resolveTermPostings(index, term)
-    if (!docTf.size) continue
-    const df = docTf.size
-    const termIdf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
-    for (const [docIndex, freq] of docTf) {
-      const norm = freq + normBase + normScale * lengths[docIndex]
-      scores[docIndex] += (termIdf * freq * (k1 + 1)) / norm
+    const matchedDocs = new Set()
+    if (docTf.size) {
+      const df = docTf.size
+      const termIdf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
+      for (const [docIndex, freq] of docTf) {
+        const norm = freq + normBase + normScale * lengths[docIndex]
+        scores[docIndex] += (termIdf * freq * (k1 + 1)) / norm
+        matchedDocs.add(docIndex)
+      }
+    }
+    const descTf = resolveDescPostings(index, term)
+    if (descTf.size) {
+      const df = descTf.size
+      const termIdf = Math.log(1 + (N - df + 0.5) / (df + 0.5))
+      for (const [docIndex, freq] of descTf) {
+        scores[docIndex] += descScoreTerm(index, docIndex, freq, termIdf, k1, b)
+        matchedDocs.add(docIndex)
+      }
+    }
+    const isBoundary = term === firstTerm || term === lastTerm
+    for (const docIndex of matchedDocs) {
       matchedCounts[docIndex]++
+      if (isBoundary) boundaryMatched[docIndex]++
     }
   }
+
+  applyCaseBoost(index, scores, rawQuery)
 
   const anyMatched = []
   const allMatched = []
   for (let i = 0; i < N; i++) {
     const matched = matchedCounts[i]
     if (!matched) continue
-    const item = { doc: docs[i], score: scores[i], matched }
+    const item = {
+      doc: docs[i],
+      score: scores[i],
+      matched,
+      boundary: boundaryMatched[i],
+    }
     anyMatched.push(item)
     if (matched === terms.length) allMatched.push(item)
   }
 
-  let list = allMatched
-  if (!list.length) {
-    if (explicitMultiTerm) {
-      list = []
-    } else {
-      const minMatched = minCoverage * terms.length
-      list = anyMatched.filter((item) => item.matched >= minMatched - 1e-9)
-    }
+  if (allMatched.length) {
+    return allMatched.sort(
+      (a, b) =>
+        b.score - a.score ||
+        String(b.doc.d || '').localeCompare(String(a.doc.d || ''))
+    )
   }
+  if (explicitMultiTerm) return []
+
+  const minMatched = minCoverage * terms.length
+  const list = anyMatched.filter(
+    (item) =>
+      item.matched >= minMatched - 1e-9 &&
+      // 连续查询回退时，至少需要两个词元命中或命中查询首/尾词元，避免单个内部二元组造成误召回
+      (item.matched >= 2 || item.boundary > 0)
+  )
+  // 回退结果优先按命中词元数排序，其次按 BM25 分数
   return list.sort(
     (a, b) =>
+      b.matched - a.matched ||
       b.score - a.score ||
       String(b.doc.d || '').localeCompare(String(a.doc.d || ''))
   )

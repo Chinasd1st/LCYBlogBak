@@ -51,7 +51,8 @@ function markdownToText(md) {
   return md
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/^\s*\d+\.\s+/gm, '')
@@ -145,6 +146,7 @@ function readStaticPage(page, stats) {
   return {
     url: page.url,
     title: data.title || page.title,
+    description: data.description || '',
     text,
     lang: page.lang,
     date: '',
@@ -300,6 +302,7 @@ export function generateSiteData({ quiet = false } = {}) {
         d: '',
         k: 'page',
         l: doc.lang,
+        s: doc.description,
       })
     }
   }
