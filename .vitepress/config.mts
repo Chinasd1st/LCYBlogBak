@@ -77,7 +77,7 @@ export default defineConfig({
   description: `李晨煜 QQ空间说说完整备份 · ${stats.rangeZh}`,
   base: "/LCYBlogBak/",
   lastUpdated: true,
-  srcExclude: ["**/AGENTS.md"],
+  srcExclude: ["**/AGENTS.md", "**/README.md"],
   sitemap: {
     hostname: "https://chinasd1st.github.io/LCYBlogBak",
   },

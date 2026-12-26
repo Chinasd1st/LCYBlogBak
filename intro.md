@@ -1,82 +1,134 @@
 ---
 title: 项目介绍
-description: 李晨煜 QQ空间说说备份项目介绍 - 基于 QzoneExporter 的完整备份方案
+description: QQ空间说说备份项目的定位、架构、技术栈与维护流程
 ---
 
-
-<script setup>  
-import stats from '/.vitepress/generated/site-meta.json'  
-</script>  
+<script setup>
+import stats from '/.vitepress/generated/site-meta.json'
+</script>
 
 # 项目介绍
 
-本项目是 **李晨煜（绝赞stars我一生之敌）** QQ空间说说的**完整备份**（{{ stats.rangeFullZh }}，共 {{ stats.postCount }} 条说说）。  
+本项目是李晨煜 QQ 空间说说的本地备份与静态展示站点，覆盖 **{{ stats.rangeFullZh }}**，当前共 **{{ stats.postCount }} 条说说**与 **{{ stats.imageCount }} 张本地图片**。数据由 QzoneExporter 导出，经 Python 脚本整理为 Markdown 和本地资源，再由 VitePress 构建为可搜索的静态网站。
 
-## 备份缘起
+## 项目背景
 
-2026年4月12日前后，李晨煜的QQ空间疑似开启了“访客仅能查看最近一年说说”的权限设置，导致更早期的说说内容对非好友访客不可见。  
-为了避免多年积累的珍贵记忆再次面临丢失风险，作者决定对说说进行完整本地备份，并以 VitePress 静态站的形式长期保存。  
+2026 年 4 月 12 日前后，QQ 空间对非好友访客的可见范围调整为最近一年，更早期的说说无法通过访客视角完整访问。为避免历史内容丢失，项目将已导出的说说、图片与元数据保存为本地文件，并以静态站点形式长期维护。
 
-目前备份范围已扩展至 **{{ stats.rangeFullZh }}** 的全部说说（共 {{ stats.postCount }} 条），后续可继续增量更新。  
+站点数据范围会随增量导入持续更新，页面中的说说数量、图片数量与时间范围均由构建时生成的 `.vitepress/generated/site-meta.json` 动态提供，不在文档中硬编码。
 
-所有说说已导出为 Markdown 格式，按 **年/月** 结构组织，支持图片本地化显示，可直接部署在 VitePress 静态站点上，方便永久存档、搜索与阅读。  
+## 系统架构
 
-## 项目技术基础
+项目由数据导入、内容生成、站点展示与评测四个部分组成：
 
-### QzoneExporter
+### 1. 数据导入与处理（Python）
 
-本备份主要基于开源项目 **QzoneExporter** 进行数据导出：  
+- **数据源**：QzoneExporter 导出的 `shuoshuo_*.json` 与 `downloaded/` 媒体目录。
+- **`incremental_import.py`**：按 TID 前 12 位检测新说说，生成 `YYYY/MM/*.md`；以 JSON 中的 `pic_id` 为唯一标准生成稳定图片文件名，并通过 `urllib.parse.unquote` 还原下载文件名中的原始 URL 完成图片匹配。
+- **`replace_emoji.py`**：基于 `data/emoji.db`（QzEmoji，617 条映射）将 `[em]eXXXXXXX[/em]` 转换为 Unicode emoji。
+- **`generate_timeline.py`**：从全部 Markdown 提取时间线数据，生成 `public/timeline.json`，正文转换为安全 HTML，供首页与时间线页面按需加载。
+- **`fix_linebreaks.py`**：为 Markdown 正文行补充硬换行，避免渲染时段落合并。
+- **`update_all.py`**：按顺序编排增量导入、Emoji 转换、时间线导出、换行修复与构建验证。
 
-- **仓库地址**：https://github.com/wwwpf/QzoneExporter  
-- **功能特点**：  
-  - 支持导出说说、日志、相册、留言板等 QQ空间数据  
-  - 自动下载说说和相册中的图片、视频至本地  
-  - 将导出的数据以网页形式本地化展示（时间轴风格）  
-  - 支持 Exif 信息写回等实用功能  
+### 2. 站点数据生成（Node.js）
 
-**License**：GPL-3.0 license
+`scripts/generate_site_data.mjs` 由 `.vitepress/config.mts` 在启动与构建时调用，输出：
 
-## 本项目使用的自定义 Python 脚本
+- `public/search-index.json`：说说与静态页面的站内搜索索引；
+- 各年月目录页 `YYYY/MM/index.md` 与归档页 `archive.md`；
+- `.vitepress/generated/site-meta.json`：说说数量、图片数量、时间范围等动态元数据。
 
-为了让备份更适合 VitePress 阅读，我编写了以下辅助 Python 脚本：  
+生成过程只读取现有内容，不修改原始说说 Markdown 与图片资源。
 
-### 1. 增量导入脚本（`incremental_import.py`）
+### 3. 展示层（VitePress 2 / Vue 3）
 
-- 从 QzoneExporter 的 `shuoshuo_*.json` 文件中读取所有说说数据  
-- 严格以 JSON 中的 `pic_id` 为图片唯一性标准，计算 **MD5 短哈希** 生成稳定文件名（`img_xxxxxxxx.jpeg`）  
-- 通过 `urllib.parse.unquote` 还原下载文件名中的原始 URL，与 JSON 精确匹配  
-- 按 **yyyy/mm/** 目录结构生成独立的 `.md` 文件，每条说说包含 Front Matter、正文、图片、转发内容  
-- 支持增量导入，不会覆盖已有内容  
+- **时间线与首页**：`Timeline.vue`、`HomeTimeline.vue` 渲染时间线数据；时间线页面提供年份、月份、图片、来源筛选与排序，多图采用瀑布流布局，单图按原比例限制最大高度；点击图片由 `Lightbox.vue` 全屏查看。
+- **站内搜索**：`SiteSearch.vue` 与 `.vitepress/theme/lib/search.mjs` 实现纯前端检索，支持 BM25 与旧版子串匹配切换；支持精确短语、排除词、`OR`、括号分组、`NOT`、日期范围与内容类型等高级语法，并提供高级搜索表单与类型筛选，将图形界面条件转换为语法写回搜索框。
+- **界面组件**：`FilterSelect.vue` 提供可键盘操作的自定义下拉选择；`Layout.vue` 注入全局灯箱、部署计时与首页时间线；`DeployTime.vue` 读取 `public/deploy-time.json` 显示最近同步时间。
+- **构建优化**：Markdown 图片默认启用懒加载与异步解码；构建结束后的 Vite 插件会从产物中移除 `og-image.psd` 与 `downloaded/*.mp4`，原始文件保持不变，避免大文件进入部署包。
 
-### 2. 站点数据生成脚本（`scripts/generate_site_data.mjs`）
+### 4. 搜索评测
 
-- 自动生成站内搜索索引 `public/search-index.json`、每月目录页 `YYYY/MM/index.md` 与归档页 `archive.md`  
-- 同时生成动态站点元数据 `.vitepress/generated/site-meta.json`，文档中的说说数量与时间范围均从此读取  
-- 由 `.vitepress/config.mts` 在启动和构建时自动调用，无需手动维护统计数字  
+`scripts/eval_search.mjs` 与 `scripts/eval_queries.json` 提供搜索 A/B 评测，包含 nDCG@10、nDCG@3、MRR、Recall、bootstrap 置信区间、符号检验、置换检验以及无答案/回退场景的误召回统计。`scripts/test_search_syntax.mjs` 用于验证高级搜索语法与表单往返逻辑。
 
-### 3. 其他辅助脚本
+## 技术栈
 
-- `generate_timeline.py`：生成时间线和首页使用的 `public/timeline.json`  
-- `replace_emoji.py`：转换 QQ空间的 `[em]` 表情为 Unicode emoji  
-- `fix_linebreaks.py`：修复 Markdown 换行  
+| 类别 | 技术 |
+|---|---|
+| 静态站点框架 | VitePress 2.0.0-alpha.17（Vue 3.5、Vite 7.3） |
+| 包管理与运行时 | pnpm 11、Node.js 22（CI） |
+| 数据处理脚本 | Python 3（仅使用标准库） |
+| 外部导出工具 | QzoneExporter（GPL-3.0） |
+| Emoji 数据 | QzEmoji `data/emoji.db` |
+| 检索实现 | 客户端 BM25、倒排索引、中文单字/二元组分词、高级查询 AST |
+| 部署 | GitHub Actions + GitHub Pages |
 
-这些脚本已针对 VitePress 的构建特性进行优化（避免特殊字符导致的 Rollup 解析错误），文件名简洁、安全且稳定。  
+## 目录结构
 
-## 项目特点
+```text
+.
+├─ YYYY/MM/*.md              # 按年月组织的说说 Markdown
+├─ en/                       # 英文页面（介绍、技术文档、搜索）
+├─ public/
+│  ├─ downloaded/            # 本地化图片 img_xxxxxxxx.jpeg
+│  ├─ search-index.json      # 构建时生成的搜索索引
+│  ├─ timeline.json          # 构建时生成的时间线数据
+│  └─ deploy-time.json       # CI 生成的部署时间戳
+├─ data/emoji.db             # Emoji 映射数据库
+├─ scripts/
+│  ├─ generate_site_data.mjs # 索引、目录页、动态元数据生成
+│  ├─ eval_search.mjs        # 搜索评测脚本
+│  ├─ eval_queries.json      # 评测查询与相关性标注
+│  └─ test_search_syntax.mjs # 高级搜索语法测试
+├─ .vitepress/
+│  ├─ config.mts             # 站点配置与构建插件
+│  └─ theme/                 # 自定义 Vue 主题与组件
+├─ incremental_import.py     # 增量导入与图片匹配
+├─ generate_timeline.py      # 时间线数据生成
+├─ replace_emoji.py          # Emoji 转换
+├─ fix_linebreaks.py         # 换行修复
+└─ update_all.py             # 完整更新流程
+```
 
-- **完全本地化**：所有图片均为本地文件，无需依赖 QQ空间服务器  
-- **结构清晰**：按年/月自动分类，方便浏览历史说说  
-- **移动端友好**：VitePress 默认支持响应式布局与暗黑模式  
-- **搜索支持**：可通过站点搜索快速找到包含关键词的说说  
-- **长期可维护**：后续可继续追加新说说，脚本可重复运行  
+## 本地运行
+
+```bash
+# 安装依赖
+pnpm install
+
+# 启动开发服务器
+pnpm run dev
+
+# 构建静态站点
+pnpm run build
+
+# 预览构建产物
+pnpm exec vitepress preview --port 4173
+```
+
+站点部署路径为 `/LCYBlogBak/`，本地预览地址通常为 `http://localhost:5173/LCYBlogBak/`。
+
+## 数据更新流程
+
+更新前需先通过 QzoneExporter 导出最新说说与媒体文件（`python exporter.py --shuoshuo --download`），随后在项目根目录执行：
+
+```bash
+python incremental_import.py
+python replace_emoji.py
+python generate_timeline.py
+python fix_linebreaks.py
+node scripts/eval_search.mjs
+node scripts/test_search_syntax.mjs
+pnpm run build
+```
+
+也可以使用 `python update_all.py` 依次执行前四步并完成构建验证。增量脚本不会覆盖已有的 Markdown 文件；图片与视频处理策略详见[技术细节](/tech)。
+
+## 声明
+
+本项目用于个人数据归档与展示，不用于商业用途。说说与图片内容版权归原作者所有。
 
 ## 致谢
 
-- 感谢 [QzoneExporter](https://github.com/wwwpf/QzoneExporter) 项目提供的强大导出能力  
-
----  
-
-**声明**：  
-本项目仅用于**个人数据存档与回忆**，不做任何商业用途。所有内容版权归原作者（李晨煜）所有。  
-
-如果你对备份脚本、部署方式或说说内容有任何疑问，欢迎在 GitHub Issue 中讨论。  
+- [QzoneExporter](https://github.com/wwwpf/QzoneExporter)：提供 QQ 空间数据导出与媒体下载能力。
+- [QzEmoji](https://github.com/aioqzone/QzEmoji)：提供 QQ 空间 Emoji 映射数据。

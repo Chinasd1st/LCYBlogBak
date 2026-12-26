@@ -1,184 +1,197 @@
 ---
 title: Technical Details
-description: Core technical implementation details of the Python scripts in this project
+description: Architecture, data pipeline, search implementation, and build details of the archive site
 ---
 
-
-<script setup>  
-import stats from '/.vitepress/generated/site-meta.json'  
-</script>  
+<script setup>
+import stats from '/.vitepress/generated/site-meta.json'
+</script>
 
 # Technical Details
 
-This document covers the core technical implementation of the backup scripts, including filename generation, URL encoding restoration, and incremental detection.  
+This document describes the current architecture and implementation of the backup and static site: data model, import pipeline, derived site data, search engine, UI components, build optimizations, and deployment.
 
-## 1. `get_safe_name()` — Stable Filename Generation
+## 1. Data Model and Conventions
 
-```python  
-def get_safe_name(img_url: str) -> str:  
-    """Generate a unique safe filename strictly based on the original pic_id in JSON"""  
-    if not img_url:  
-        return "img_noimage.jpeg"  
-    return "img_" + hashlib.md5(img_url.encode('utf-8')).hexdigest()[:8] + ".jpeg"  
-```  
+- Posts are stored as `YYYY/MM/YYYY-MM-DD_HH-MM-SS_{tid12}.md`.
+  - `tid12` is the first 12 hex characters of the 24-character Qzone TID; this prefix is treated as the post identifier.
+  - Each file contains Front Matter (`title`, `date`, `description`), publisher/device/TID metadata, body content, optional repost sections, and image Markdown.
+- Images are stored in `public/downloaded/` as `img_{md5(url)[:8]}.jpeg`.
+- The current snapshot contains {{ stats.postCount }} posts and {{ stats.imageCount }} local images, spanning {{ stats.rangeFullEn }}. All statistics are generated at build time and are not hardcoded in source files.
+- For video posts, `incremental_import.py` uses the cover image from `video_info`; raw `.mp4` files are kept out of the published site (`COPY_VIDEOS = False`), while Markdown references only the cover image.
 
-**Design points:**
+## 2. Incremental Import (`incremental_import.py`)
 
-- **The same URL always produces the same filename** — this is the consistency foundation of the entire system  
-- 8-digit hex = 32bit ≈ 4.2 billion combinations, zero collisions across {{ stats.imageCount }} images  
-- `.jpeg` extension is hardcoded because QzoneExporter downloads all images as jpeg  
-- Uses `pic_id` (not `url1`/`url2`/`url3`) as input because `pic_id` is the image uniqueness standard  
+1. **Scan existing posts**: scan `YYYY/MM/*.md`, extract the 12-character TID prefix, and build an `existing_tids` set in O(N) time.
+2. **Read source JSON**: load all QzoneExporter `shuoshuo_*.json` records and filter posts whose `tid[:12]` is not in the set, then sort by `created_time`.
+3. **Generate Markdown**: write new posts to the corresponding year/month directory without overwriting existing files.
+4. **Resolve images**:
+   - Build a `url -> safe_name` mapping strictly from `pic.pic_id` (highest priority, falling back to video cover fields for video posts).
+   - For each file in QzoneExporter's `downloaded/` directory, apply `urllib.parse.unquote(file.stem)` to recover the original URL and match it against the mapping.
+   - Copy the matched file to `public/downloaded/` under its stable safe name.
 
-## 2. `urllib.parse.unquote` — URL Encoding Restoration
+### Stable Filename Generation
 
-The Qzone image download process has an encoding chain:  
+```python
+def get_safe_name(img_url: str) -> str:
+    """Generate a stable image filename from the original JSON pic_id URL."""
+    if not img_url:
+        return "img_noimage.jpeg"
+    return "img_" + hashlib.md5(img_url.encode("utf-8")).hexdigest()[:8] + ".jpeg"
+```
 
-```  
-Original URL → purge_file_name() encoding → saved as filename  
-Filename → urllib.parse.unquote() → restored to original URL  
-```  
+Design points:
 
-### `purge_file_name` encoding rules
+- The same URL always produces the same filename, keeping Markdown references and local assets consistent.
+- 8 hex characters provide a 32-bit space (about 4.2 billion values); the current {{ stats.imageCount }} images have no collisions.
+- The `.jpeg` extension is fixed because QzoneExporter downloads images in JPEG format.
+- `pic_id` is used instead of `pic_url` fallbacks because it is the image uniqueness key in the exported JSON.
 
-```python  
-# QzoneExporter/tools.py
-escape_chars_map = {  
-    ' ': '%20', '/': '%2F', ':': '%3A', '*': '%2A',  
-    '?': '%3F', '"': '%22', '<': '%3C', '>': '%3E', '|': '%7C'  
-}  
+### URL Encoding Restoration
 
-def purge_file_name(filename):  
-    filename = filename.replace("%", "%25")  # encode % itself first  
-    filename = filter_string(filename)        # handle dot-only filenames  
-    for k, v in escape_chars_map.items():  
-        filename = filename.replace(k, v)    # encode special characters  
-    return filename  
-```  
+QzoneExporter saves downloaded images under `purge_file_name(url)` filenames. Its encoding is an approximate inverse of `urllib.parse.unquote`:
 
-### Why `unquote` perfectly restores
+```python
+escape_chars_map = {
+    " ": "%20", "/": "%2F", ":": "%3A", "*": "%2A",
+    "?": "%3F", '"': "%22", "<": "%3C", ">": "%3E", "|": "%7C",
+}
 
-`purge_file_name` is an **approximate inverse** of `unquote`:  
+def purge_file_name(filename):
+    filename = filename.replace("%", "%25")  # encode % first
+    filename = filter_string(filename)
+    for k, v in escape_chars_map.items():
+        filename = filename.replace(k, v)
+    return filename
+```
 
-| Original | `purge_file_name` | `unquote` restores |  
-|---|---|---|  
-| `/` | `%2F` | `/` |  
-| `:` | `%3A` | `:` |  
-| `*` | `%2A` | `*` |  
-| `%` | `%25` | `%` (no further decoding) |  
+`unquote` restores `%2F` to `/`, `%3A` to `:`, `%25` to `%`, and does not re-decode the restored `%`, so the original URL is recovered exactly for matching. Content-hash verification can compare copied files against QzoneExporter sources to detect mismatches.
 
-Key: `%25` is restored to `%` by `unquote`, and `%` doesn't trigger secondary decoding, so the result is exactly the original.  
+### Why Keyword/Fuzzy Matching Is Avoided
 
-## 3. TID First 12 Characters for Dedup
+- Multiple files share the same CDN prefix, so prefix or fuzzy matching can select the wrong image.
+- Source filenames are encoded URLs, so reversing them from `content_hash` is not reliable.
+- Matching via `unquote` plus exact URL lookup guarantees a one-to-one mapping between `pic_id`, Markdown URL, and local file.
 
-```python  
-existing_tids.add(tid_match.group(1)[:12])  
-```  
+## 3. Emoji and Line Break Processing
 
-Qzone TID is a 24-character hex string (e.g., `cd356dc9bb92ec69df150000`):  
+### Emoji Conversion (`replace_emoji.py`)
 
-- First 12 chars = 48bit ≈ 280 trillion combinations, sufficient to uniquely identify a post  
-- Filenames use first 12 chars: `2026-04-25_18-08-58_cd356dc9bb92.md`  
-- Full TID is used for exact matching in JSON  
+- Uses SQLite database `data/emoji.db` from QzEmoji (617 mappings: `eid -> text`).
+- Matches `\[em\]e(\d+)\[/em\]` and replaces recognized IDs with Unicode emoji; unmatched IDs remain unchanged.
+- Known limitation: newer emoji IDs not present in the database are preserved as raw tags.
 
-## 4. Incremental Detection Logic
+### Line Break Normalization (`fix_linebreaks.py`)
 
-```  
-Scan local .md files  
-    ↓ Extract **TID**: first 12 chars from `cd356dc9bb92...`  
-    ↓ Build existing_tids set (O(N))  
+Scans all post Markdown files and appends two trailing spaces to body lines that do not already have Markdown hard breaks, preventing adjacent lines from merging when rendered.
 
-Read all posts from JSON  
-    ↓ For each post's tid[:12]  
-    ↓ Not in existing_tids → new post  
-    ↓ Sort by created_time  
+### Orchestration (`update_all.py`)
 
-Time complexity: O(N + M), N=local file count, M=JSON post count  
-```  
+Runs incremental import, emoji conversion, timeline generation, line-break fixing, and a VitePress build validation step in sequence, stopping on the first non-zero exit code.
 
-## 5. Correct Image Matching
+## 4. Timeline Data (`generate_timeline.py`)
 
-### Wrong approaches (caused image mismatches)
+`generate_timeline.py` scans `YYYY/MM/*.md`, parses Front Matter and body content, strips image Markdown blocks, converts inline Markdown to safe HTML (with HTML escaping), and writes `public/timeline.json`.
 
-| Approach | Problem |  
-|---|---|  
-| Using `url1` over `pic_id` | Same value, but `pic_id` should be the semantic standard |  
-| Prefix/fuzzy matching | Multiple files share CDN prefix, picks wrong file |  
-| `content_hash` reverse lookup | Source filenames are encoded URLs, can't reverse-hash |  
+The timeline data is consumed by two components:
 
-### Correct approach
+- `HomeTimeline.vue`: lazily fetches `timeline.json` on mount and renders the latest 10 entries on the home page with an expand option.
+- `Timeline.vue`: used on `/timeline` with `show-controls`; supports filtering by year, month, image presence, device/source, and sorting (newest, oldest, most images, fewest images).
 
-```python  
-# 1. Build URL → safe_name mapping from JSON (strictly using pic_id)
-url_to_safe = {}  
-for post in posts:  
-    for pic in post.get("pic", []):  
-        img_url = pic.get("pic_id")  # highest priority  
-        if img_url:  
-            url_to_safe[img_url] = get_safe_name(img_url)  
+Gallery layout details:
 
-# 2. When copying images, match via unquote to restore URL
-for file in qzone_downloaded_dir:  
-    decoded_url = urllib.parse.unquote(file.stem)  
-    if decoded_url in url_to_safe:  
-        safe_name = url_to_safe[decoded_url]  
-        copy(file, target_dir / safe_name)  
-```  
+- Multiple images are displayed with CSS multi-column masonry (2 images → 2 columns; 3+ → 3 columns on desktop; 2 columns on screens ≤ 640px).
+- Images keep their natural aspect ratio (`break-inside: avoid`, no cropping); single images are capped at `min(440px, 70vh)` height.
+- Global `Lightbox.vue` listens for clicks on `.vp-doc img` and `.tl-thumb img`, locks body scroll, and closes on Escape or overlay click.
 
-## 6. Content Hash Verification
+## 5. Derived Site Data (`scripts/generate_site_data.mjs`)
 
-After import, verify image correctness via content hashing:  
+`generateSiteData()` is imported and called synchronously by `.vitepress/config.mts` during dev startup and production builds. It writes files only when content changes (`writeIfChanged`):
 
-```python  
-# Compare LCYBlogBak and QzoneExporter image content
-lcyblog_hash = md5(LCYBlogBak_file_content)  
-qzone_hash = md5(QzoneExporter_file_content)  
-assert lcyblog_hash == qzone_hash  # All images passed  
-```  
+- `public/search-index.json`: normalized search documents for posts and static pages (`u` URL, `t` title, `c` content, `d` date, `k` kind, `l` language).
+- `YYYY/MM/index.md`: monthly directory pages listing that month's posts.
+- `archive.md`: year/month archive index with generated counts.
+- `.vitepress/generated/site-meta.json`: `postCount`, `imageCount`, first/last dates, and localized date range strings.
 
-This proves the `pic_id → get_safe_name → copy` pipeline is fully correct (all {{ stats.imageCount }} images currently pass verification).  
+`transformPageData` in `config.mts` injects these statistics into the Chinese and English home page hero tagline and archive feature details at build time.
 
-## 7. Build Optimization
+## 6. Search Implementation
 
-VitePress build considerations:  
+Search is fully client-side. `SiteSearch.vue` lazily fetches `search-index.json`, filters documents by current locale (`zh`/`en`), builds a BM25 index in memory (prebuilt on mount), and updates results reactively. The search engine can be switched between BM25 (default) and the legacy substring scorer, persisted via `?engine=legacy`.
 
-- **Rollup parsing**: Special characters in filenames (`*`, `?`, `<`) cause build failures, so `get_safe_name` must generate safe filenames  
-- **Duplicate detection**: Dedup via content MD5 hash to avoid multiple filenames for the same image  
-- **Incremental build**: VitePress has built-in caching, only rebuilds changed files  
+### Tokenization (`lib/search.mjs`)
 
-## 8. Qzone Emoji Conversion
+- Text is normalized with NFKC, lowercased, and stripped of `[em]...[/em]` tags.
+- Documents emit CJK unigrams and bigrams; queries emit CJK bigrams (or unigram for single-character tokens).
+- ASCII alphanumeric tokens are split into letter/digit parts for mixed tokens such as `4dan`, and short ASCII terms support prefix lookup (e.g. `phi` → `phigros`).
+- Boundary tokens (digits adjacent to CJK, such as `12月`, `2026年`) are added to reduce false date matches.
+- Inverted postings store `(docIndex, termFrequency)` per token.
 
-Qzone posts contain proprietary `[em]eXXXXXXX[/em]` format emojis that need to be converted to Unicode emoji.  
+### BM25 and Fallback Policy
 
-### Data Source
+- Parameters: `k1 = 1.2`, `b = 0.75`; scores use IDF and length-normalized term frequency.
+- Plain queries with all-term matches return those documents first.
+- Explicit multi-term queries containing whitespace keep AND semantics and do not fall back to partial matches.
+- Continuous single-phrase queries with no all-term match fall back only to documents matching at least 50% of query tokens (`minCoverage = 0.5`).
+- Structured queries (advanced syntax) are evaluated as strict boolean AST expressions without coverage fallback.
 
-Uses the `emoji.db` database from [QzEmoji](https://github.com/aioqzone/QzEmoji) project (617 emoji mappings).  
+### Advanced Query Syntax
 
-### Conversion Script
+The parser in `lib/search.mjs` lexes and parses:
 
-```python  
-import sqlite3  
-import re  
+- `"exact phrase"` / `“exact phrase”` / `「exact phrase」`
+- `-word`, `-"phrase"`, and `NOT` exclusions
+- `OR` / `|`, implicit whitespace AND, explicit `AND`, and `(...)` grouping
+- `date:YYYY[-MM[-DD]]` prefix filtering
+- `after:` / `before:` inclusive date ranges (supports `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, and Chinese date forms such as `2026年8月`)
+- `type:post` / `type:page` filters
 
-# Load emoji mapping
-conn = sqlite3.connect('data/emoji.db')  
-c = conn.cursor()  
-c.execute('SELECT eid, text FROM emoji')  
-emoji_map = {row[0]: row[1] for row in c.fetchall()}  
-conn.close()  
+Legacy and BM25 both evaluate the same AST: legacy uses normalized substring matching with weighted occurrence scoring; BM25 uses literal substring match for boolean eligibility and BM25 term scores for ranking. Highlighting uses only positive terms/phrases and excludes field values and negated clauses.
 
-# Regex pattern for [em]eXXXXXXX[/em]
-pattern = re.compile(r'\[em\]e(\d+)\[/em\]')  
+### GUI to Syntax Integration
 
-def replace_emoji(match):  
-    eid = int(match.group(1))  
-    return emoji_map.get(eid, match.group(0))  # Keep original if not found  
+`SiteSearch.vue` exposes:
 
-# Batch replacement
-new_content = pattern.sub(replace_emoji, content)  
-```  
+- Quick type tabs (All / Posts / Pages) that call `replaceFieldInQuery()` to insert, replace, or remove `type:...` in the search box while preserving other syntax.
+- An expandable Advanced Search form (all words, exact phrase, any words, excluded words, date range, content type) that extracts the current query via `extractQueryForm()`, previews the generated syntax, and writes it back into the search box when applied. Complex queries with grouping/mixed OR are preserved as a parenthesized base expression.
 
-### Known Limitations
+### Search Evaluation and Tests
 
-- Database only covers 617 common emojis; some newer emoji IDs (e.g., `e400862`, `e400833`) are not included  
-- Unmatched `[em]` tags are preserved as-is, displayed as text  
-- Can re-run replacement via `replace_emoji.py` script  
+- `scripts/eval_queries.json` contains 83 curated queries: 65 answerable and 18 no-answer/fallback cases across entity, mixed, multi-term, date, semantic, fallback, and no-answer categories.
+- `scripts/eval_search.mjs` reports nDCG@10, nDCG@3, MRR, Recall, per-query deltas, bootstrap confidence intervals, leave-one-out ranges, sign tests, permutation tests, and empty-query false-positive rates.
+- Current reference results: on the 65 answerable queries, BM25 achieves nDCG@10 0.937 vs legacy 0.869 (+0.069); on the original 18-query baseline, 0.989 vs 0.947 (+0.042); no-answer queries have 0 false positives under the current fallback rules. The evaluation set is manually curated and serves as regression/sanity evidence rather than an unbiased sample of real user traffic.
+- `scripts/test_search_syntax.mjs` verifies syntax parsing, boolean semantics, field filters, query rewriting, and form extraction.
+
+## 7. Build Configuration and Optimization (`.vitepress/config.mts`)
+
+- **Framework**: VitePress 2.0.0-alpha.17 with Vue 3.5 and Vite 7.3, deployed under base path `/LCYBlogBak/`.
+- **Locales**: Chinese root locale and English locale under `/en/`; sidebars are generated dynamically from detected year/month directories.
+- **Dynamic stats**: `transformPageData` updates home page hero tagline and archive feature text for both locales.
+- **Image handling**: Markdown images receive `loading="lazy"` and `decoding="async"` via a Markdown renderer hook; `markdown.image.lazyLoading` is also enabled.
+- **Asset stripping plugin**: a Vite build plugin removes `og-image.psd` and `downloaded/*.mp4` from the build output only; source files in the repository remain untouched.
+- **Sitemap and metadata**: sitemap host points to the GitHub Pages domain; Open Graph and Twitter card metadata reference `og-image.png`.
+
+## 8. Deployment
+
+`.github/workflows/deploy.yml` builds and deploys on pushes to `main` or manual dispatch:
+
+1. Checkout with full history (`fetch-depth: 0`) for last-updated metadata.
+2. Set up pnpm (from `packageManager`) and Node.js 22 with pnpm cache.
+3. Run `pnpm install --frozen-lockfile`.
+4. Write `public/deploy-time.json` with a millisecond timestamp.
+5. Run `pnpm run build` with `CI=true`.
+6. Upload `.vitepress/dist` and deploy to GitHub Pages using the official Pages actions.
+
+`DeployTime.vue` fetches `/LCYBlogBak/deploy-time.json` on the home page and displays elapsed time since the last deployment.
+
+## 9. Known Limitations
+
+- Image filenames and dates rely on QzoneExporter output consistency; changes to export format require script updates.
+- The emoji database covers 617 mappings; newer emoji IDs may remain as literal `[em]` tags.
+- Raw videos are excluded from the site to keep build and deployment size manageable; only cover images are shown.
+- Search runs entirely in the browser without a backend; the index is small (~90 KB for the current corpus) but client-side scaling beyond this archive size would require a different index strategy.
+- Search relevance labels and expanded query batches are maintained in `scripts/eval_queries.json`; results should be revalidated after significant data growth or scoring changes.
+
+## 10. Disclaimer
+
+This project is for personal archival and reading purposes only and is not used commercially. Post content and images belong to their original author.

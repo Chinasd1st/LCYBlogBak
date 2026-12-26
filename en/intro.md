@@ -1,83 +1,134 @@
 ---
 title: About This Project
-description: Introduction to Lichenyu's Qzone post backup project - a complete backup solution based on QzoneExporter
+description: Overview of the Qzone post backup project, its architecture, and its toolchain
 ---
 
-
-<script setup>  
-import stats from '/.vitepress/generated/site-meta.json'  
-</script>  
+<script setup>
+import stats from '/.vitepress/generated/site-meta.json'
+</script>
 
 # About This Project
 
-This project is a **complete backup** of **Lichenyu (绝赞stars我一生之敌)**'s Qzone posts ({{ stats.rangeFullEn }}, {{ stats.postCount }} posts total).  
+This project is a local backup and static site for Lichenyu's Qzone posts. It currently covers **{{ stats.rangeFullEn }}**, with **{{ stats.postCount }} posts** and **{{ stats.imageCount }} local images**. Data is exported by QzoneExporter, normalized into Markdown and local assets by Python scripts, and built into a searchable static site with VitePress.
 
-## Why This Project
+## Background
 
-Around April 12, 2026, Lichenyu's Qzone appears to have enabled a "visitors can only view posts from the last year" privacy setting, making older posts invisible to non-friends.  
+Around April 12, 2026, Qzone's visibility for non-friend visitors was limited to the most recent year, so earlier posts could not be fully accessed from a visitor's view. To avoid losing historical content, the exported posts, images, and metadata are kept as local files and published as a static site.
 
-To prevent years of precious memories from being lost, the author decided to create a complete local backup and preserve it long-term as a VitePress static site.  
+The site is updated through incremental imports. Post counts, image counts, and date ranges shown on pages are provided by `.vitepress/generated/site-meta.json`, generated at build time rather than hardcoded.
 
-The backup now covers **all posts from {{ stats.rangeFullEn }}** ({{ stats.postCount }} posts total), with support for incremental updates.  
+## System Architecture
 
-All posts are exported as Markdown files, organized by **year/month**, with locally hosted images, and can be directly deployed as a VitePress static site for permanent archival, searching, and reading.  
+The project consists of four parts: data import, site data generation, presentation, and evaluation.
 
-## Technical Foundation
+### 1. Data Import and Processing (Python)
 
-### QzoneExporter
+- **Source data**: QzoneExporter's `shuoshuo_*.json` files and the `downloaded/` media directory.
+- **`incremental_import.py`**: detects new posts by the first 12 characters of the TID and writes `YYYY/MM/*.md` files. Stable image filenames are derived from the `pic_id` URL in the JSON; downloaded filenames are restored with `urllib.parse.unquote` for exact matching.
+- **`replace_emoji.py`**: converts `[em]eXXXXXXX[/em]` tags to Unicode emoji using `data/emoji.db` (QzEmoji, 617 mappings).
+- **`generate_timeline.py`**: extracts timeline data from all Markdown files into `public/timeline.json`, converting post bodies to safe HTML for lazy loading on the home page and timeline page.
+- **`fix_linebreaks.py`**: appends Markdown hard line breaks to body lines so adjacent lines are not merged when rendered.
+- **`update_all.py`**: runs incremental import, emoji conversion, timeline export, line-break fixing, and a build check in order.
 
-This backup is primarily built using the open-source project **QzoneExporter**:  
+### 2. Site Data Generation (Node.js)
 
-- **Repository**: https://github.com/wwwpf/QzoneExporter  
-- **Features**:  
-  - Export posts, blogs, albums, message boards, and other Qzone data  
-  - Automatically download images and videos from posts and albums  
-  - Display exported data as local web pages (timeline style)  
-  - Support Exif info writeback and other utilities  
+`scripts/generate_site_data.mjs` is invoked by `.vitepress/config.mts` during dev startup and builds, and outputs:
 
-**License**: GPL-3.0
+- `public/search-index.json`: a search index of posts and static pages;
+- monthly directory pages `YYYY/MM/index.md` and the archive page `archive.md`;
+- `.vitepress/generated/site-meta.json`: dynamic metadata such as post count, image count, and date ranges.
 
-## Custom Python Scripts
+The generator only reads existing content and does not modify original post Markdown or image assets.
 
-To make the backup more suitable for VitePress, I wrote the following helper scripts:  
+### 3. Presentation Layer (VitePress 2 / Vue 3)
 
-### 1. Incremental Import Script (`incremental_import.py`)
+- **Timeline and home page**: `Timeline.vue` and `HomeTimeline.vue` render timeline data. The timeline page provides filters for year, month, images, and source, plus sorting options. Multiple images use a masonry layout; single images are scaled with a height cap. Clicking an image opens `Lightbox.vue`.
+- **Site search**: `SiteSearch.vue` and `.vitepress/theme/lib/search.mjs` implement fully client-side search with BM25 as the default engine and a legacy substring scorer available for comparison. Supported syntax includes exact phrases, exclusions, `OR`, grouping, `NOT`, date ranges, and content types. An advanced search form and type tabs generate syntax and write it back into the search box.
+- **Shared components**: `FilterSelect.vue` provides a keyboard-accessible custom dropdown; `Layout.vue` mounts the global lightbox, deploy timer, and home timeline; `DeployTime.vue` reads `public/deploy-time.json` to show the most recent sync time.
+- **Build optimization**: Markdown images enable lazy loading and async decoding by default. A post-build Vite plugin removes `og-image.psd` and `downloaded/*.mp4` from output only, keeping source files unchanged.
 
-- Reads all post data from QzoneExporter's `shuoshuo_*.json` files  
-- Uses `pic_id` from JSON as the image uniqueness standard, generating stable filenames via **MD5 short hash** (`img_xxxxxxxx.jpeg`)  
-- Restores original URLs from downloaded filenames using `urllib.parse.unquote` for precise JSON matching  
-- Generates independent `.md` files in **yyyy/mm/** directory structure, each with Front Matter, content, images, and reposts  
-- Supports incremental import without overwriting existing content  
+### 4. Search Evaluation
 
-### 2. Site Data Generator (`scripts/generate_site_data.mjs`)
+`scripts/eval_search.mjs` and `scripts/eval_queries.json` provide A/B evaluation between search engines, reporting nDCG@10, nDCG@3, MRR, Recall, bootstrap confidence intervals, sign tests, permutation tests, and false-positive statistics for no-answer/fallback cases. `scripts/test_search_syntax.mjs` covers advanced syntax parsing and form round-trips.
 
-- Generates the site search index `public/search-index.json`, monthly directory pages `YYYY/MM/index.md`, and the archive page `archive.md`  
-- Produces dynamic site metadata `.vitepress/generated/site-meta.json` used for post counts and date ranges in the docs  
-- Invoked automatically by `.vitepress/config.mts` on dev/build, so statistics are never hardcoded  
+## Tech Stack
 
-### 3. Other Helper Scripts
+| Category | Technology |
+|---|---|
+| Static site framework | VitePress 2.0.0-alpha.17 (Vue 3.5, Vite 7.3) |
+| Package manager and runtime | pnpm 11, Node.js 22 (CI) |
+| Data scripts | Python 3 (standard library only) |
+| External exporter | QzoneExporter (GPL-3.0) |
+| Emoji data | QzEmoji `data/emoji.db` |
+| Search implementation | Client-side BM25, inverted index, CJK unigram/bigram tokenization, query AST |
+| Deployment | GitHub Actions + GitHub Pages |
 
-- `generate_timeline.py`: generates `public/timeline.json` for the home timeline and timeline page  
-- `replace_emoji.py`: converts Qzone `[em]` markup to Unicode emoji  
-- `fix_linebreaks.py`: fixes Markdown line breaks  
+## Directory Structure
 
-These scripts are optimized for VitePress's build characteristics (avoiding Rollup parse errors from special characters), with concise, safe, and stable filenames.  
+```text
+.
+├─ YYYY/MM/*.md              # Post Markdown organized by year/month
+├─ en/                       # English pages (intro, technical details, search)
+├─ public/
+│  ├─ downloaded/            # Local images img_xxxxxxxx.jpeg
+│  ├─ search-index.json      # Generated search index
+│  ├─ timeline.json          # Generated timeline data
+│  └─ deploy-time.json       # Deployment timestamp written by CI
+├─ data/emoji.db             # Emoji mapping database
+├─ scripts/
+│  ├─ generate_site_data.mjs # Search index, directory pages, dynamic metadata
+│  ├─ eval_search.mjs        # Search evaluation script
+│  ├─ eval_queries.json      # Evaluation queries and relevance labels
+│  └─ test_search_syntax.mjs # Advanced search syntax tests
+├─ .vitepress/
+│  ├─ config.mts             # Site configuration and build plugins
+│  └─ theme/                 # Custom Vue theme and components
+├─ incremental_import.py     # Incremental import and image matching
+├─ generate_timeline.py      # Timeline data generation
+├─ replace_emoji.py          # Emoji conversion
+├─ fix_linebreaks.py         # Line-break normalization
+└─ update_all.py             # Full update pipeline
+```
 
-## Features
+## Local Development
 
-- **Fully Local**: All images are local files, no dependency on Qzone servers  
-- **Clean Structure**: Automatic year/month categorization for easy browsing  
-- **Mobile Friendly**: VitePress supports responsive layout and dark mode by default  
-- **Search**: Quickly find posts containing keywords via site search  
-- **Maintainable**: New posts can be added incrementally, scripts are reusable  
+```bash
+# Install dependencies
+pnpm install
+
+# Start the dev server
+pnpm run dev
+
+# Build the static site
+pnpm run build
+
+# Preview the build output
+pnpm exec vitepress preview --port 4173
+```
+
+The site is deployed under `/LCYBlogBak/`; the local dev server is typically at `http://localhost:5173/LCYBlogBak/`.
+
+## Updating Data
+
+First export the latest posts and media with QzoneExporter (`python exporter.py --shuoshuo --download`), then run from the project root:
+
+```bash
+python incremental_import.py
+python replace_emoji.py
+python generate_timeline.py
+python fix_linebreaks.py
+node scripts/eval_search.mjs
+node scripts/test_search_syntax.mjs
+pnpm run build
+```
+
+Alternatively, `python update_all.py` runs the first four steps and the build check in sequence. Incremental import does not overwrite existing Markdown files. Image and video handling details are documented in [Technical Details](/en/tech).
+
+## Disclaimer
+
+This project is used for personal data archiving and presentation only and is not for commercial use. Post content and images belong to their original author.
 
 ## Acknowledgments
 
-- Thanks to [QzoneExporter](https://github.com/wwwpf/QzoneExporter) for its powerful export capabilities  
-
----  
-
-**Disclaimer**:  
-This project is for **personal data archival and memories only**, not for any commercial use. All content belongs to the original author (Lichenyu).  
-
-If you have questions about the backup scripts, deployment, or post content, feel free to discuss in GitHub Issues.  
+- [QzoneExporter](https://github.com/wwwpf/QzoneExporter): Qzone data export and media download.
+- [QzEmoji](https://github.com/aioqzone/QzEmoji): Qzone emoji mapping data.
