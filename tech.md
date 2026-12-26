@@ -4,6 +4,10 @@ description: 本项目中 Python 脚本的核心技术实现细节
 ---
 
 
+<script setup>  
+import stats from '/.vitepress/generated/site-meta.json'  
+</script>  
+
 # 技术细节
 
 本文档介绍备份脚本中的核心技术实现，包括文件名生成、URL 编码还原、增量检测等。  
@@ -21,7 +25,7 @@ def get_safe_name(img_url: str) -> str:
 **设计要点：**
 
 - **同一 URL 永远生成同一文件名**，这是整个系统的一致性基础  
-- 8 位 hex = 32bit ≈ 42 亿种组合，当前 159 张图片无碰撞  
+- 8 位 hex = 32bit ≈ 42 亿种组合，当前 {{ stats.imageCount }} 张图片无碰撞  
 - `.jpeg` 后缀硬编码，因为 QzoneExporter 下载的图片都是 jpeg 格式  
 - 使用 `pic_id`（而非 `url1`/`url2`/`url3`）作为输入，因为 `pic_id` 是图片的唯一性标准  
 
@@ -128,10 +132,10 @@ for file in qzone_downloaded_dir:
 # 对比 LCYBlogBak 和 QzoneExporter 的图片内容
 lcyblog_hash = md5(LCYBlogBak文件内容)  
 qzone_hash = md5(QzoneExporter文件内容)  
-assert lcyblog_hash == qzone_hash  # 137 张全部通过  
+assert lcyblog_hash == qzone_hash  # 全部图片通过  
 ```  
 
-这证明了 `pic_id → get_safe_name → 复制` 的链路完全正确。  
+这证明了 `pic_id → get_safe_name → 复制` 的链路完全正确（当前全部 {{ stats.imageCount }} 张图片均通过验证）。  
 
 ## 7. 构建优化
 

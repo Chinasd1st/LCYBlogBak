@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Lichenyu"
   text: "Qzone Post Backup"
-  tagline: 2025.04 — 2026.06 Complete archive · 150 posts
+  tagline: ""
   image:
     src: /avatar.jpeg
     alt: Lichenyu avatar
@@ -27,7 +27,7 @@ features:
     details: Mobile-friendly reading, dark mode, search, sidebar navigation
     icon: ⚡
   - title: Full Archive
-    details: All posts from April 2025 to June 2026 · Continuously updated
+    details: ""
     icon: 📅
 
 ---

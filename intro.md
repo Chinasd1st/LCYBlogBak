@@ -4,16 +4,20 @@ description: 李晨煜 QQ空间说说备份项目介绍 - 基于 QzoneExporter �
 ---
 
 
+<script setup>  
+import stats from '/.vitepress/generated/site-meta.json'  
+</script>  
+
 # 项目介绍
 
-本项目是 **李晨煜（绝赞stars我一生之敌）** QQ空间说说的**完整备份**（2025年4月～2026年6月，共150条说说）。  
+本项目是 **李晨煜（绝赞stars我一生之敌）** QQ空间说说的**完整备份**（{{ stats.rangeFullZh }}，共 {{ stats.postCount }} 条说说）。  
 
 ## 备份缘起
 
 2026年4月12日前后，李晨煜的QQ空间疑似开启了“访客仅能查看最近一年说说”的权限设置，导致更早期的说说内容对非好友访客不可见。  
 为了避免多年积累的珍贵记忆再次面临丢失风险，作者决定对说说进行完整本地备份，并以 VitePress 静态站的形式长期保存。  
 
-目前备份范围已从近一年扩展至 **2025年4月至2026年6月** 的全部说说（共150条），后续可继续增量更新。  
+目前备份范围已扩展至 **{{ stats.rangeFullZh }}** 的全部说说（共 {{ stats.postCount }} 条），后续可继续增量更新。  
 
 所有说说已导出为 Markdown 格式，按 **年/月** 结构组织，支持图片本地化显示，可直接部署在 VitePress 静态站点上，方便永久存档、搜索与阅读。  
 
@@ -44,10 +48,17 @@ description: 李晨煜 QQ空间说说备份项目介绍 - 基于 QzoneExporter �
 - 按 **yyyy/mm/** 目录结构生成独立的 `.md` 文件，每条说说包含 Front Matter、正文、图片、转发内容  
 - 支持增量导入，不会覆盖已有内容  
 
-### 2. 图片重命名脚本（`rename_downloaded_images.py`）
+### 2. 站点数据生成脚本（`scripts/generate_site_data.mjs`）
 
-- 专门用于将 QzoneExporter 下载的原始文件批量重命名为 VitePress 安全路径  
-- 保证文件名与 Markdown 中引用的路径 **100% 严格一致**  
+- 自动生成站内搜索索引 `public/search-index.json`、每月目录页 `YYYY/MM/index.md` 与归档页 `archive.md`  
+- 同时生成动态站点元数据 `.vitepress/generated/site-meta.json`，文档中的说说数量与时间范围均从此读取  
+- 由 `.vitepress/config.mts` 在启动和构建时自动调用，无需手动维护统计数字  
+
+### 3. 其他辅助脚本
+
+- `generate_timeline.py`：生成时间线和首页使用的 `public/timeline.json`  
+- `replace_emoji.py`：转换 QQ空间的 `[em]` 表情为 Unicode emoji  
+- `fix_linebreaks.py`：修复 Markdown 换行  
 
 这些脚本已针对 VitePress 的构建特性进行优化（避免特殊字符导致的 Rollup 解析错误），文件名简洁、安全且稳定。  
 

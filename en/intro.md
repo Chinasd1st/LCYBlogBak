@@ -4,9 +4,13 @@ description: Introduction to Lichenyu's Qzone post backup project - a complete b
 ---
 
 
+<script setup>  
+import stats from '/.vitepress/generated/site-meta.json'  
+</script>  
+
 # About This Project
 
-This project is a **complete backup** of **Lichenyu (绝赞stars我一生之敌)**'s Qzone posts (April 2025 – June 2026, 150 posts total).  
+This project is a **complete backup** of **Lichenyu (绝赞stars我一生之敌)**'s Qzone posts ({{ stats.rangeFullEn }}, {{ stats.postCount }} posts total).  
 
 ## Why This Project
 
@@ -14,7 +18,7 @@ Around April 12, 2026, Lichenyu's Qzone appears to have enabled a "visitors can 
 
 To prevent years of precious memories from being lost, the author decided to create a complete local backup and preserve it long-term as a VitePress static site.  
 
-The backup now covers **all posts from April 2025 to June 2026** (150 posts total), with support for incremental updates.  
+The backup now covers **all posts from {{ stats.rangeFullEn }}** ({{ stats.postCount }} posts total), with support for incremental updates.  
 
 All posts are exported as Markdown files, organized by **year/month**, with locally hosted images, and can be directly deployed as a VitePress static site for permanent archival, searching, and reading.  
 
@@ -45,10 +49,17 @@ To make the backup more suitable for VitePress, I wrote the following helper scr
 - Generates independent `.md` files in **yyyy/mm/** directory structure, each with Front Matter, content, images, and reposts  
 - Supports incremental import without overwriting existing content  
 
-### 2. Image Rename Script (`rename_downloaded_images.py`)
+### 2. Site Data Generator (`scripts/generate_site_data.mjs`)
 
-- Batch-renames QzoneExporter's original downloaded files to VitePress-safe paths  
-- Ensures filenames are **100% consistent** with Markdown references  
+- Generates the site search index `public/search-index.json`, monthly directory pages `YYYY/MM/index.md`, and the archive page `archive.md`  
+- Produces dynamic site metadata `.vitepress/generated/site-meta.json` used for post counts and date ranges in the docs  
+- Invoked automatically by `.vitepress/config.mts` on dev/build, so statistics are never hardcoded  
+
+### 3. Other Helper Scripts
+
+- `generate_timeline.py`: generates `public/timeline.json` for the home timeline and timeline page  
+- `replace_emoji.py`: converts Qzone `[em]` markup to Unicode emoji  
+- `fix_linebreaks.py`: fixes Markdown line breaks  
 
 These scripts are optimized for VitePress's build characteristics (avoiding Rollup parse errors from special characters), with concise, safe, and stable filenames.  
 

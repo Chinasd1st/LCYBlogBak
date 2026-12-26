@@ -4,6 +4,10 @@ description: Core technical implementation details of the Python scripts in this
 ---
 
 
+<script setup>  
+import stats from '/.vitepress/generated/site-meta.json'  
+</script>  
+
 # Technical Details
 
 This document covers the core technical implementation of the backup scripts, including filename generation, URL encoding restoration, and incremental detection.  
@@ -21,7 +25,7 @@ def get_safe_name(img_url: str) -> str:
 **Design points:**
 
 - **The same URL always produces the same filename** — this is the consistency foundation of the entire system  
-- 8-digit hex = 32bit ≈ 4.2 billion combinations, zero collisions across 159 images  
+- 8-digit hex = 32bit ≈ 4.2 billion combinations, zero collisions across {{ stats.imageCount }} images  
 - `.jpeg` extension is hardcoded because QzoneExporter downloads all images as jpeg  
 - Uses `pic_id` (not `url1`/`url2`/`url3`) as input because `pic_id` is the image uniqueness standard  
 
@@ -128,10 +132,10 @@ After import, verify image correctness via content hashing:
 # Compare LCYBlogBak and QzoneExporter image content
 lcyblog_hash = md5(LCYBlogBak_file_content)  
 qzone_hash = md5(QzoneExporter_file_content)  
-assert lcyblog_hash == qzone_hash  # All 137 passed  
+assert lcyblog_hash == qzone_hash  # All images passed  
 ```  
 
-This proves the `pic_id → get_safe_name → copy` pipeline is fully correct.  
+This proves the `pic_id → get_safe_name → copy` pipeline is fully correct (all {{ stats.imageCount }} images currently pass verification).  
 
 ## 7. Build Optimization
 

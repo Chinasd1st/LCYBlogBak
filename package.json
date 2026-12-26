@@ -9,7 +9,6 @@
     "preview": "vitepress preview"
   },
   "devDependencies": {
-    "vitepress": "2.0.0-alpha.17",
-    "vitepress-sidebar": "^1.36.1"
+    "vitepress": "2.0.0-alpha.17"
   }
 }

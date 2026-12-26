@@ -5,7 +5,7 @@ layout: home
 hero:
   name: "李晨煜"
   text: "QQ空间说说备份"
-  tagline: 2025.04 — 2026.07 完整存档 · 共 178 条说说
+  tagline: ""
   image:
     src: /avatar.jpeg
     alt: 李晨煜头像
@@ -27,8 +27,8 @@ features:
   - title: VitePress 风格
     details: 支持移动端阅读、暗黑模式、搜索、侧边栏导航
     icon: ⚡
-  - title: 近一年存档
-    details: 2025年4月至2026年6月全部说说 · 持续更新中
+  - title: 完整存档
+    details: ""
     icon: 📅
 
 ---
