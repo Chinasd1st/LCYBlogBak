@@ -23,10 +23,10 @@
 
 <table>
   <tr>
-    <td align="center"><b>291</b><br>说说</td>
-    <td align="center"><b>404</b><br>本地图片</td>
-    <td align="center"><b>2025-04-30<br>—<br>2026-12-20</b><br>时间范围</td>
-    <td align="center"><b>295</b><br>搜索索引文档</td>
+    <td align="center" valign="top"><b>291</b><br>说说</td>
+    <td align="center" valign="top"><b>404</b><br>本地图片</td>
+    <td align="center" valign="top"><b>2025-04-30</b><br>至 2026-12-20</td>
+    <td align="center" valign="top"><b>295</b><br>搜索索引文档</td>
   </tr>
 </table>
 
