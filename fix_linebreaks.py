@@ -55,7 +55,7 @@ for dirpath, dirnames, filenames in os.walk(root_dir):
             
             if changed:
                 new_content = frontmatter + '\n' + '\n'.join(new_lines)
-                with open(filepath, 'w', encoding='utf-8') as f:
+                with open(filepath, 'w', encoding='utf-8', newline='\n') as f:
                     f.write(new_content)
                 fixed_count += 1
                 print(f"Fixed: {filepath}")

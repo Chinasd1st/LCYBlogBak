@@ -182,7 +182,7 @@ def generate_markdown(post: dict, output_dir: Path) -> None:
         rt_name = post.get("rt_uinname", "未知")
         md += "**🔁 转发自 " + rt_name + "**\n\n" + rt.get("content") + "\n\n"
 
-    md_path.write_text(md, encoding="utf-8")
+    md_path.write_text(md, encoding="utf-8", newline="\n")
 
 
 def main():

@@ -1,0 +1,14 @@
+# 统一使用 LF 行尾
+* text=auto eol=lf
+
+# 明确声明二进制文件，避免被当作文本转换
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.psd binary
+*.mp4 binary
+*.woff2 binary
+*.db binary

@@ -44,7 +44,7 @@ for dirpath, dirnames, filenames in os.walk(root_dir):
                 new_content = pattern.sub(replace_emoji, content)
                 
                 if new_content != content:
-                    with open(filepath, 'w', encoding='utf-8') as f:
+                    with open(filepath, 'w', encoding='utf-8', newline='\n') as f:
                         f.write(new_content)
                     
                     # Count replacements
