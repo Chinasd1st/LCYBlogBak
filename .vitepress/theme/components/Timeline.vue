@@ -149,6 +149,11 @@ function getDayOfWeek(ts) {
   return '周' + days[d.getDay()]
 }
 
+function galleryClass(count) {
+  if (count <= 1) return 'tl-gallery-single'
+  return `tl-gallery-multi ${count === 2 ? 'tl-gallery-cols-2' : 'tl-gallery-cols-3'}`
+}
+
 const groupedPosts = computed(() => {
   if (!isDateSort.value) {
     if (!visiblePosts.value.length) return []
@@ -244,7 +249,11 @@ const groupedPosts = computed(() => {
 
             <div class="tl-card-body" v-html="post.content || '<em style=&quot;opacity:0.3&quot;>...</em>'" />
 
-            <div v-if="post.images && post.images.length" class="tl-gallery">
+            <div
+              v-if="post.images && post.images.length"
+              class="tl-gallery"
+              :class="galleryClass(post.images.length)"
+            >
               <div
                 v-for="(img, i) in post.images"
                 :key="i"
@@ -500,36 +509,92 @@ const groupedPosts = computed(() => {
 }
 
 .tl-gallery {
-  display: flex;
-  gap: 4px;
   margin-top: 0.5rem;
-  flex-wrap: wrap;
   font-size: 0;
 }
 
-.tl-gallery:only-child {
-  max-width: 320px;
-}
-
 .tl-thumb {
-  flex: 1 1 0;
-  min-width: 80px;
-  max-width: 160px;
-  border-radius: 6px;
+  display: block;
   overflow: hidden;
-  cursor: pointer;
-}
-
-.tl-gallery:only-child .tl-thumb {
-  flex: 0 0 auto;
-  max-width: 100%;
+  border-radius: 8px;
+  background: var(--vp-c-default-soft);
+  cursor: zoom-in;
 }
 
 .tl-thumb img {
+  display: block;
   width: 100%;
   height: auto;
-  display: block;
+  margin: 0;
+  border-radius: 0;
   vertical-align: top;
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+
+.tl-thumb:hover img {
+  opacity: 0.92;
+  transform: scale(1.02);
+}
+
+/* 单图：按原比例展示，限制最大高度避免竖图过长 */
+.tl-gallery-single {
+  line-height: 0;
+}
+
+.tl-gallery-single .tl-thumb {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.tl-gallery-single .tl-thumb img {
+  width: auto;
+  max-width: 100%;
+  max-height: min(440px, 70vh);
+}
+
+/* 多图：CSS 多列瀑布流，保持原图比例，不裁剪 */
+.tl-gallery-multi {
+  column-gap: 6px;
+  column-fill: balance;
+}
+
+.tl-gallery-cols-2 {
+  column-count: 2;
+}
+
+.tl-gallery-cols-3 {
+  column-count: 3;
+}
+
+.tl-gallery-multi .tl-thumb {
+  width: 100%;
+  margin: 0 0 6px;
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.tl-gallery-multi .tl-thumb:last-child {
+  margin-bottom: 0;
+}
+
+.tl-gallery-multi .tl-thumb img {
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 640px) {
+  .tl-gallery-multi {
+    column-gap: 4px;
+  }
+
+  .tl-gallery-cols-3 {
+    column-count: 2;
+  }
+
+  .tl-gallery-multi .tl-thumb {
+    margin-bottom: 4px;
+  }
 }
 
 .tl-more {
