@@ -1,17 +1,110 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
+import FilterSelect from './FilterSelect.vue'
 
 const props = defineProps({
   posts: { type: Array, required: true },
   limit: { type: Number, default: 0 },
-  showMore: { type: Boolean, default: false }
+  showMore: { type: Boolean, default: false },
+  showControls: { type: Boolean, default: false }
 })
 
 const expanded = ref(false)
+const yearFilter = ref('all')
+const monthFilter = ref('all')
+const mediaFilter = ref('all')
+const sourceFilter = ref('all')
+const sortBy = ref('newest')
+
+const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+
+const MONTH_OPTIONS = [
+  { value: 'all', label: '全部月份' },
+  ...MONTHS.map((label, i) => ({ value: String(i + 1), label }))
+]
+
+const MEDIA_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'withImages', label: '含图片' },
+  { value: 'textOnly', label: '纯文字' }
+]
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: '最新优先' },
+  { value: 'oldest', label: '最早优先' },
+  { value: 'imagesDesc', label: '图片最多' },
+  { value: 'imagesAsc', label: '图片最少' }
+]
+
+function sourceKey(post) {
+  return String(post.source || '').trim()
+}
+
+const yearOptions = computed(() => {
+  const counts = new Map()
+  for (const post of props.posts) {
+    const year = new Date(post.ts * 1000).getFullYear()
+    counts.set(year, (counts.get(year) || 0) + 1)
+  }
+  return [
+    { value: 'all', label: '全部年份' },
+    ...[...counts.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([year, count]) => ({ value: String(year), label: `${year}年`, count }))
+  ]
+})
+
+const sourceOptions = computed(() => {
+  const counts = new Map()
+  for (const post of props.posts) {
+    const key = sourceKey(post)
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return [
+    { value: 'all', label: '全部设备 / 来源' },
+    ...[...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ value, count, label: value || '未记录设备' }))
+  ]
+})
+
+const isFiltered = computed(() =>
+  yearFilter.value !== 'all' ||
+  monthFilter.value !== 'all' ||
+  mediaFilter.value !== 'all' ||
+  sourceFilter.value !== 'all'
+)
+
+const hasActiveControls = computed(() => isFiltered.value || sortBy.value !== 'newest')
+
+function matchesFilters(post) {
+  const d = new Date(post.ts * 1000)
+  if (yearFilter.value !== 'all' && String(d.getFullYear()) !== yearFilter.value) return false
+  if (monthFilter.value !== 'all' && String(d.getMonth() + 1) !== monthFilter.value) return false
+  const imageCount = (post.images || []).length
+  if (mediaFilter.value === 'withImages' && imageCount === 0) return false
+  if (mediaFilter.value === 'textOnly' && imageCount > 0) return false
+  if (sourceFilter.value !== 'all' && sourceKey(post) !== sourceFilter.value) return false
+  return true
+}
 
 const sortedPosts = computed(() => {
-  return [...props.posts].sort((a, b) => b.ts - a.ts)
+  const list = props.posts.filter(matchesFilters)
+  if (sortBy.value === 'imagesDesc' || sortBy.value === 'imagesAsc') {
+    const dir = sortBy.value === 'imagesDesc' ? -1 : 1
+    return [...list].sort((a, b) => {
+      const diff = ((a.images || []).length - (b.images || []).length) * dir
+      return diff || b.ts - a.ts
+    })
+  }
+  const dir = sortBy.value === 'oldest' ? 1 : -1
+  return [...list].sort((a, b) => (a.ts - b.ts) * dir)
 })
+
+const isDateSort = computed(() => sortBy.value === 'newest' || sortBy.value === 'oldest')
+
+const totalCount = computed(() => props.posts.length)
+const resultCount = computed(() => sortedPosts.value.length)
 
 const visiblePosts = computed(() => {
   if (props.limit > 0 && !expanded.value) {
@@ -20,23 +113,34 @@ const visiblePosts = computed(() => {
   return expanded.value ? sortedPosts.value : sortedPosts.value.slice(0, 30)
 })
 
-const totalCount = computed(() => sortedPosts.value.length)
+watch([yearFilter, monthFilter, mediaFilter, sourceFilter, sortBy], () => {
+  expanded.value = false
+})
+
+function resetControls() {
+  yearFilter.value = 'all'
+  monthFilter.value = 'all'
+  mediaFilter.value = 'all'
+  sourceFilter.value = 'all'
+  sortBy.value = 'newest'
+}
 
 function formatTime(ts) {
   const d = new Date(ts * 1000)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-function formatDate(ts) {
+function formatDate(ts, withYear = false) {
   const d = new Date(ts * 1000)
-  const months = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']
-  return `${months[d.getMonth()]}月${d.getDate()}日`
+  if (withYear) {
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+  }
+  return `${d.getMonth() + 1}月${d.getDate()}日`
 }
 
 function getYearMonth(ts) {
   const d = new Date(ts * 1000)
-  const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
-  return `${d.getFullYear()}年${months[d.getMonth()]}`
+  return `${d.getFullYear()}年${MONTHS[d.getMonth()]}`
 }
 
 function getDayOfWeek(ts) {
@@ -46,6 +150,15 @@ function getDayOfWeek(ts) {
 }
 
 const groupedPosts = computed(() => {
+  if (!isDateSort.value) {
+    if (!visiblePosts.value.length) return []
+    return [{
+      label: sortBy.value === 'imagesDesc' ? '按图片数量排序（从多到少）' : '按图片数量排序（从少到多）',
+      flat: true,
+      posts: visiblePosts.value
+    }]
+  }
+
   const groups = []
   let currentKey = null
   let currentGroup = null
@@ -53,7 +166,7 @@ const groupedPosts = computed(() => {
   for (const post of visiblePosts.value) {
     const key = getYearMonth(post.ts)
     if (key !== currentKey) {
-      currentGroup = { label: key, posts: [] }
+      currentGroup = { label: key, flat: false, posts: [] }
       groups.push(currentGroup)
       currentKey = key
     }
@@ -66,11 +179,56 @@ const groupedPosts = computed(() => {
 <template>
   <div class="tl">
     <div class="tl-header">
-      <span class="tl-count">{{ totalCount }}</span>
-      <span class="tl-label">条说说</span>
+      <span class="tl-count">{{ resultCount }}</span>
+      <span class="tl-label">{{ isFiltered ? `/ ${totalCount} 条说说` : '条说说' }}</span>
     </div>
 
-    <div class="tl-content">
+    <div v-if="showControls" class="tl-controls" role="group" aria-label="筛选与排序">
+      <div class="tl-controls-grid">
+        <div class="tl-control">
+          <span>年份</span>
+          <FilterSelect v-model="yearFilter" :options="yearOptions" aria-label="年份" />
+        </div>
+        <div class="tl-control">
+          <span>月份</span>
+          <FilterSelect v-model="monthFilter" :options="MONTH_OPTIONS" aria-label="月份" />
+        </div>
+        <div class="tl-control">
+          <span>图片</span>
+          <FilterSelect v-model="mediaFilter" :options="MEDIA_OPTIONS" aria-label="图片" />
+        </div>
+        <div class="tl-control">
+          <span>排序</span>
+          <FilterSelect v-model="sortBy" :options="SORT_OPTIONS" aria-label="排序" />
+        </div>
+        <div class="tl-control tl-control-source">
+          <span>设备 / 来源</span>
+          <FilterSelect v-model="sourceFilter" :options="sourceOptions" aria-label="设备 / 来源" />
+        </div>
+      </div>
+      <div class="tl-controls-meta">
+        <span v-if="isFiltered">筛选出 {{ resultCount }} / {{ totalCount }} 条</span>
+        <span v-else>共 {{ totalCount }} 条说说</span>
+        <button
+          v-if="hasActiveControls"
+          type="button"
+          class="tl-reset"
+          @click="resetControls"
+        >
+          重置筛选与排序
+        </button>
+      </div>
+    </div>
+
+    <div v-if="resultCount === 0" class="tl-empty">
+      <p class="tl-empty-title">没有符合条件的说说</p>
+      <p class="tl-empty-tip">调整筛选条件后再试试。</p>
+      <button v-if="showControls" type="button" class="tl-reset" @click="resetControls">
+        重置筛选与排序
+      </button>
+    </div>
+
+    <div v-else class="tl-content">
       <div v-for="group in groupedPosts" :key="group.label" class="tl-group">
         <div class="tl-month">{{ group.label }}</div>
 
@@ -80,7 +238,7 @@ const groupedPosts = computed(() => {
           <div class="tl-card">
             <div class="tl-card-meta">
               <span class="tl-weekday">{{ getDayOfWeek(post.ts) }}</span>
-              <span class="tl-date">{{ formatDate(post.ts) }}</span>
+              <span class="tl-date">{{ formatDate(post.ts, group.flat) }}</span>
               <span v-if="post.source" class="tl-source">{{ post.source }}</span>
             </div>
 
@@ -108,9 +266,14 @@ const groupedPosts = computed(() => {
       <div v-if="showMore" class="tl-more">
         <a href="/LCYBlogBak/timeline">查看更多 →</a>
       </div>
-      <div v-else-if="!expanded && totalCount > 30" class="tl-more" @click="expanded = true">
-        展开全部 {{ totalCount }} 条
-      </div>
+      <button
+        v-else-if="!expanded && resultCount > 30"
+        type="button"
+        class="tl-more tl-more-btn"
+        @click="expanded = true"
+      >
+        展开全部 {{ resultCount }} 条
+      </button>
     </div>
   </div>
 </template>
@@ -139,6 +302,86 @@ const groupedPosts = computed(() => {
 .tl-label {
   font-size: 0.85rem;
   color: var(--vp-c-text-3);
+}
+
+.tl-controls {
+  margin-bottom: 1.25rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+}
+
+.tl-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem 0.75rem;
+}
+
+.tl-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: var(--vp-c-text-3);
+}
+
+.tl-control-source {
+  grid-column: span 2;
+}
+
+.tl-controls-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.65rem;
+  font-size: 0.75rem;
+  color: var(--vp-c-text-3);
+}
+
+.tl-reset {
+  padding: 0.28rem 0.65rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--vp-c-brand-1);
+  background: transparent;
+  border: 1px solid var(--vp-c-brand-1);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tl-reset:hover {
+  color: var(--vp-c-bg);
+  background: var(--vp-c-brand-1);
+}
+
+.tl-empty {
+  padding: 2.5rem 1rem;
+  text-align: center;
+  border: 1px dashed var(--vp-c-divider);
+  border-radius: 10px;
+}
+
+.tl-empty-title {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--vp-c-text-2);
+}
+
+.tl-empty-tip {
+  margin: 0.35rem 0 0.85rem;
+  font-size: 0.8rem;
+  color: var(--vp-c-text-3);
+}
+
+@media (max-width: 560px) {
+  .tl-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .tl-content {
@@ -305,6 +548,14 @@ const groupedPosts = computed(() => {
   color: var(--vp-c-brand-1);
   border-color: var(--vp-c-brand-1);
   background: var(--vp-c-brand-soft);
+}
+
+.tl-more-btn {
+  display: block;
+  width: 100%;
+  font-family: inherit;
+  font-size: 0.8rem;
+  background: transparent;
 }
 
 .tl-card-body :deep(em) {

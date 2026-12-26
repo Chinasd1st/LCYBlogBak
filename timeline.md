@@ -24,4 +24,4 @@ onMounted(async () => {
 </script>  
 
 <div v-if="loading" style="text-align:center;padding:4rem;color:var(--vp-c-text-3);">加载中...</div>  
-<Timeline v-else :posts="posts" />  
+<Timeline v-else :posts="posts" show-controls />  
