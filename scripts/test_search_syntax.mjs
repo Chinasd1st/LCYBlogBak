@@ -54,7 +54,7 @@ assert.deepEqual(count('"第一次漫展"'), { legacy: 1, bm25: 1 })
 assert.deepEqual(count('"明日方舟"'), { legacy: 6, bm25: 6 })
 
 // 排除语法
-assert.deepEqual(count('转发 -白羽君'), { legacy: 83, bm25: 83 })
+assert.deepEqual(count('转发 -白羽君'), { legacy: 85, bm25: 85 })
 for (const engine of ['legacy', 'bm25']) {
   assert.ok(
     !urls('转发 -白羽君', engine).some((u) =>

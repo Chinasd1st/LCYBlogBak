@@ -162,7 +162,7 @@ Legacy and BM25 both evaluate the same AST: legacy uses normalized substring mat
 
 - `scripts/eval_queries.json` contains 83 curated queries: 65 answerable and 18 no-answer/fallback cases across entity, mixed, multi-term, date, semantic, fallback, and no-answer categories.
 - `scripts/eval_search.mjs` reports nDCG@10, nDCG@3, MRR, Recall, per-query deltas, bootstrap confidence intervals, leave-one-out ranges, sign tests, permutation tests, and empty-query false-positive rates.
-- Current reference results: on the 65 answerable queries, BM25 achieves nDCG@10 0.987 vs legacy 0.861 (+0.126); on the original 18-query baseline, 0.989 vs 0.947 (+0.042); no-answer queries have 0 false positives under the current fallback rules. The evaluation set is manually curated and serves as regression/sanity evidence rather than an unbiased sample of real user traffic.
+- Current reference results: on the 65 answerable queries, BM25 achieves nDCG@10 0.987 vs legacy 0.860 (+0.126); on the original 18-query baseline, 0.986 vs 0.944 (+0.042); no-answer queries have 0 false positives under the current fallback rules. The evaluation set is manually curated and serves as regression/sanity evidence rather than an unbiased sample of real user traffic.
 - `scripts/test_search_syntax.mjs` verifies syntax parsing, boolean semantics, field filters, query rewriting, form extraction, semantic fallback, acronym case matching, and page summary field ranking.
 
 ## 7. Build Configuration and Optimization (`.vitepress/config.mts`)

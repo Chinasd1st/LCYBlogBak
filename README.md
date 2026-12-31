@@ -23,10 +23,10 @@
 
 <table>
   <tr>
-    <td align="center" valign="top"><b>291</b><br>说说</td>
-    <td align="center" valign="top"><b>404</b><br>本地图片</td>
-    <td align="center" valign="top"><b>2025-04-30</b><br>至 2026-12-20</td>
-    <td align="center" valign="top"><b>295</b><br>搜索索引文档</td>
+    <td align="center" valign="top"><b>297</b><br>说说</td>
+    <td align="center" valign="top"><b>410</b><br>本地图片</td>
+    <td align="center" valign="top"><b>2025-04-30</b><br>至 2026-12-27</td>
+    <td align="center" valign="top"><b>301</b><br>搜索索引文档</td>
   </tr>
 </table>
 
@@ -111,7 +111,7 @@ pnpm run build
 
 ## 评测参考结果
 
-在 65 条可回答查询上，BM25 的 nDCG@10 为 0.987，旧版子串匹配为 0.861（+0.126）；在原始 18 条基线查询上分别为 0.989 与 0.947（+0.042）；无答案查询在当前回退规则下误召回为 0。评测集为人工整理，用于回归与合理性验证。
+在 65 条可回答查询上，BM25 的 nDCG@10 为 0.987，旧版子串匹配为 0.860（+0.126）；在原始 18 条基线查询上分别为 0.986 与 0.944（+0.042）；无答案查询在当前回退规则下误召回为 0。评测集为人工整理，用于回归与合理性验证。
 
 ## 声明
 

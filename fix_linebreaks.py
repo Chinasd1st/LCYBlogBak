@@ -13,7 +13,12 @@ for dirpath, dirnames, filenames in os.walk(root_dir):
     for filename in filenames:
         if filename.endswith('.md'):
             filepath = os.path.join(dirpath, filename)
-            
+            relpath = os.path.relpath(filepath, root_dir).replace('\\', '/')
+            # 仅处理 YYYY/MM/YYYY-MM-DD_HH-MM-SS_{tid12}.md 说说文件，
+            # 避免修改 README、站点文档与每月目录页中的表格/列表。
+            if not re.match(r'^\d{4}/\d{2}/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_[0-9a-f]{12}\.md$', relpath):
+                continue
+
             with open(filepath, 'r', encoding='utf-8') as f:
                 content = f.read()
             
